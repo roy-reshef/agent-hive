@@ -1,0 +1,91 @@
+/* Design tokens: colors and other values for light and dark mode. Dark mode follows the OS setting. */
+
+/* Fonts, the same in light and dark mode (next/font sets --font-inter and
+   --font-jetbrains-mono on <html>). */
+:root {
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --text-2xl: 1.5625rem;
+}
+
+:root {
+  color-scheme: light dark;
+  --accent: oklch(0.5 0.22 295);
+  --accent-dim: oklch(0.66 0.13 295);
+  --background: oklch(0.985 0.008 295);
+  --foreground: oklch(0.2 0.03 295);
+  --card: oklch(0.995 0.004 295);
+  --muted: oklch(0.95 0.014 295);
+  --muted-foreground: oklch(0.47 0.04 295);
+  --accent-foreground: oklch(0.99 0.004 295);
+  --destructive: oklch(0.52 0.2 25);
+  --border: oklch(0.88 0.016 295);
+  /* Status palette: green / amber / orange keep their meaning; used inline in components */
+  --status-success: oklch(0.5 0.15 145);
+  --status-warning: oklch(0.52 0.12 75);
+  --status-parser-warning: oklch(0.52 0.14 55);
+  /* Error uses --destructive directly, no separate token */
+  --ring: oklch(0.5 0.22 295);
+  /* Categorical colors (tools, models, projects, events). Lightness flips per mode so text keeps 4.5:1. */
+  --cat-l: 0.5;
+  --cat-cyan: oklch(var(--cat-l) 0.12 220);
+  --cat-blue: oklch(var(--cat-l) 0.17 235);
+  --cat-periwinkle: oklch(var(--cat-l) 0.1 250);
+  --cat-teal: oklch(var(--cat-l) 0.15 200);
+  --cat-mint: oklch(var(--cat-l) 0.15 165);
+  --cat-green: oklch(var(--cat-l) 0.17 145);
+  --cat-lime: oklch(var(--cat-l) 0.15 110);
+  --cat-amber: oklch(var(--cat-l) 0.16 55);
+  --cat-orange: oklch(var(--cat-l) 0.15 45);
+  --cat-red: oklch(var(--cat-l) 0.14 25);
+  --cat-magenta: oklch(var(--cat-l) 0.17 340);
+  --cat-orchid: oklch(var(--cat-l) 0.15 320);
+  --cat-purple: oklch(var(--cat-l) 0.14 310);
+  --cat-lavender: oklch(var(--cat-l) 0.12 300);
+  --cat-violet: oklch(var(--cat-l) 0.18 290);
+  /* Agent state rings (sidebar agents). The palette lightness, so they sit with the purple;
+     red is --destructive, because the palette red looks pink in dark mode. */
+  --agent-needs-you: var(--destructive);
+  --agent-working: oklch(var(--cat-l) 0.15 95);
+  --agent-background: oklch(var(--cat-l) 0.16 60);
+  --agent-idle: var(--cat-green);
+  --radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: oklch(0.74 0.17 298);
+    --accent-dim: oklch(0.5 0.14 298);
+    --background: oklch(0.15 0.025 295);
+    --foreground: oklch(0.96 0.01 295);
+    --card: oklch(0.195 0.03 295);
+    --muted: oklch(0.25 0.03 295);
+    --muted-foreground: oklch(0.72 0.035 295);
+    --accent-foreground: oklch(0.15 0.025 295);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(0.3 0.03 295);
+    /* Status palette: green / amber / orange keep their meaning; used inline in components */
+    --status-success: oklch(0.82 0.17 145);
+    --status-warning: oklch(0.82 0.17 75);
+    --status-parser-warning: oklch(0.82 0.17 55);
+    /* Error uses --destructive directly, no separate token */
+    --ring: oklch(0.74 0.17 298);
+    --cat-l: 0.78;
+  }
+}
+
+/* Look C ("bento"): rounded cards and tiles, pill controls, soft tints.
+   Shapes and soft surfaces. The tints mix from --foreground, so they work
+   in light and dark mode without separate values. */
+:root {
+  --r-card: 20px;   /* cards, tiles, panels */
+  --r-inner: 12px;  /* rows, blocks and icon buttons inside cards */
+  --r-pill: 999px;  /* buttons, segmented controls, chips, status pills */
+  --gap: 12px;      /* space between cards */
+  --surface-soft: color-mix(in oklch, var(--foreground) 3%, transparent);   /* hover rows, inner blocks */
+  --surface-chip: color-mix(in oklch, var(--foreground) 7%, transparent);   /* chips, counters */
+  --surface-track: color-mix(in oklch, var(--foreground) 8%, transparent);  /* bar tracks, switches */
+  --line-soft: color-mix(in oklch, var(--foreground) 6%, transparent);      /* separators inside cards */
+  --accent-soft: color-mix(in oklch, var(--accent) 16%, transparent);       /* selected nav item, tags */
+  --accent-strong: linear-gradient(135deg, oklch(0.48 0.24 293), oklch(0.56 0.22 305)); /* filled highlight tile; white text stays above 5:1 */
+}

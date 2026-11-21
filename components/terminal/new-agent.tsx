@@ -1,0 +1,223 @@
+'use client'
+
+/**
+ * New agent: the "+" in the left bar, its dialog, and the status of a new claude.
+ *
+ * WHAT: the dialog asks for a profile and a directory (a folder browser, see
+ * dir-picker.tsx), starts claude in the agenthive tmux server (BFF POST
+ * /agents), and opens the New agent page of its tmux session. That page asks for the status until claude has a session.
+ * WHY a page by tmux session name: claude writes no transcript before the
+ * first prompt, so there is no session page to open yet.
+ */
+
+import { useEffect, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useRouter } from 'next/navigation'
+import { Plus } from 'lucide-react'
+import { useAgentTool, useProfiles } from '@/lib/agent-tools/client-hooks'
+import { useProfileStore } from '@/stores/profile-store'
+import { defaultProfile, recentDirs } from '@/lib/terminal/new-agent'
+import { folderValue } from '@/lib/terminal/dir-picker'
+import { DirPicker } from './dir-picker'
+import { cn } from '@/lib/utils'
+import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
+import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
+import type { AgentToolId } from '@/lib/agent-tools/types'
+import type { NewAgentResponse, NewAgentStatus } from '@/types/terminal'
+
+/** How often the New agent page asks whether claude has a session. */
+const STATUS_POLL_MS = 2_000
+
+/** Asks again until the session is ready or the tmux session ended; a failed read asks again too. */
+const STATUS_POLL: PollOptions<NewAgentStatus> = {
+  intervalMs: STATUS_POLL_MS,
+  fallbackError: 'Failed to load the new agent status',
+  keepPolling: (status) => status.running && !status.ready,
+}
+
+/**
+ * Hook: whether the dashboard can start a claude (terminal control is on).
+ * False until known.
+ *
+ * @param toolId - Current tool
+ */
+export function useNewAgentsAvailable(toolId: string): boolean {
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    let alive = true
+    fetchToolApi<{ available?: boolean }>(toolId, '/agents', undefined, { cache: 'no-store' })
+      .then((data) => { if (alive) setAvailable(data.available === true) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [toolId])
+  return available
+}
+
+/**
+ * Hook: the recent session directories of a profile, for the dialog's suggestions.
+ *
+ * @param toolId  - Current tool
+ * @param profile - The chosen profile; '' asks for nothing
+ */
+export function useRecentDirs(toolId: string, profile: string): string[] {
+  const [dirs, setDirs] = useState<{ profile: string; dirs: string[] }>({ profile: '', dirs: [] })
+  useEffect(() => {
+    if (!profile) return
+    let alive = true
+    fetchToolApi<{ sessions?: Array<{ cwd?: string }> }>(toolId, '/sessions', { profile, limit: '100' }, { cache: 'no-store' })
+      .then((data) => { if (alive) setDirs({ profile, dirs: recentDirs(data.sessions ?? []) }) })
+      .catch(() => undefined)
+    return () => { alive = false }
+  }, [toolId, profile])
+  return dirs.profile === profile ? dirs.dirs : []
+}
+
+/**
+ * Hook: the status of a new claude, asked again until its session is ready
+ * or its tmux session ended. Null until the first answer.
+ *
+ * @param toolId - Current tool
+ * @param name   - tmux session name
+ */
+export function useNewAgentStatus(toolId: string, name: string): NewAgentStatus | null {
+  return usePolledToolApi<NewAgentStatus>(toolId, `/agents/${encodeURIComponent(name)}`, undefined, STATUS_POLL).data
+}
+
+/**
+ * The dialog: profile, directory, Start. A modal in the middle of the page.
+ * It closes on Escape (see NewAgentButton) or a click outside it.
+ *
+ * WHY a modal: the folder browser needs more room than a popover by the "+".
+ * WHY the first directory ends with "/": the list then shows what is in it.
+ *
+ * @param toolId    - Current tool
+ * @param onStarted - Gets the tmux session name of the new claude
+ * @param onClose   - Closes the dialog
+ */
+export function NewAgentDialog({
+  toolId,
+  onStarted,
+  onClose,
+}: {
+  toolId: AgentToolId
+  onStarted: (name: string) => void
+  onClose: () => void
+}) {
+  const { profiles } = useProfiles(toolId)
+  const selected = useProfileStore((s) => s.profile)
+  const [chosen, setChosen] = useState('')
+  const profile = chosen || defaultProfile(profiles.map((p) => p.name), selected)
+  const dirs = useRecentDirs(toolId, profile)
+  // null: not typed yet, so the newest directory of the profile shows.
+  const [typed, setTyped] = useState<string | null>(null)
+  const cwd = typed ?? (dirs[0] ? folderValue(dirs[0]) : '')
+  const [error, setError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setStarting(true)
+    setError(null)
+    try {
+      const res = await fetch(toolUrl(toolId, '/agents'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile, cwd, cols: 120, rows: 32 }),
+      })
+      const data = await res.json().catch(() => ({})) as Partial<NewAgentResponse> & { error?: string }
+      if (res.ok && data.name) {
+        onStarted(data.name)
+        return
+      }
+      setError(data.error ?? 'Could not start claude')
+    } catch {
+      setError('The dashboard does not answer')
+    }
+    setStarting(false)
+  }
+
+  return createPortal(
+    <div
+      className="new-agent-backdrop"
+      onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}
+    >
+      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label="New agent" onSubmit={submit}>
+        <div className="new-agent-title">New agent</div>
+        <div className="new-agent-field">
+          <span className="new-agent-label">Profile</span>
+          <div className="seg is-small" role="radiogroup" aria-label="Profile">
+            {profiles.map(({ name }) => (
+              <button
+                key={name}
+                type="button"
+                role="radio"
+                aria-checked={name === profile}
+                className={cn('seg-option', name === profile && 'is-active')}
+                onClick={() => { setChosen(name); setTyped(null) }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <DirPicker toolId={toolId} value={cwd} typed={typed !== null} recent={dirs} onChange={setTyped} />
+        {error && <div className="new-agent-error" role="alert">{error}</div>}
+        <div className="new-agent-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn new-agent-start" disabled={starting || !profile || !cwd.trim()}>
+            {starting ? 'Starting…' : 'Start claude'}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  )
+}
+
+/**
+ * The "+" in the left bar, under the agent icons; nothing while terminal control is off.
+ * Its dialog closes on Escape or a click outside it.
+ */
+export function NewAgentButton() {
+  const { toolId, href } = useAgentTool()
+  const router = useRouter()
+  const available = useNewAgentsAvailable(toolId)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
+
+  if (!available) return null
+  return (
+    <div className="sidebar-new-agent">
+      <button
+        type="button"
+        className={cn('sidebar-nav-item', open && 'is-open')}
+        title="New agent"
+        aria-label="New agent"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="sidebar-new-agent-circle" aria-hidden="true">
+          <Plus />
+        </span>
+      </button>
+      {open && (
+        <NewAgentDialog
+          toolId={toolId}
+          onClose={() => setOpen(false)}
+          onStarted={(name) => {
+            setOpen(false)
+            router.push(href(`/agents/${encodeURIComponent(name)}`))
+          }}
+        />
+      )}
+    </div>
+  )
+}

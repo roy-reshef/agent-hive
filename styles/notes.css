@@ -1,0 +1,97 @@
+/* Session notes on the session page (components/notes/session-notes.tsx).
+   WHAT: the Notes button in the replay header, and the panel in the side
+   column right of the turn list or the terminal (.session-side in
+   replay.css, which sets the width). */
+
+.notes-toggle.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.notes-toggle-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.session-notes {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  animation: session-notes-in 160ms ease-out;
+}
+
+@keyframes session-notes-in {
+  from { opacity: 0; transform: translateX(24px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-notes { animation: none; }
+}
+
+.session-notes-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.session-notes-title {
+  font-weight: 600;
+}
+
+.session-notes-status {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted-foreground);
+
+  &.is-failed, &.is-too_large { color: var(--status-warning); }
+}
+
+.session-notes-close {
+  margin-left: auto;
+}
+
+.session-notes-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 8px;
+  resize: none;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+
+  &:focus { outline: 2px solid var(--ring); outline-offset: -1px; }
+  &:disabled { opacity: 0.6; }
+}
+
+.session-notes-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.session-notes-hint {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.session-notes-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--status-warning);
+}

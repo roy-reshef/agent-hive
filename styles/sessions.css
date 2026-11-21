@@ -1,0 +1,437 @@
+/* Sessions list page (components/sessions/sessions-list-page.tsx), look C.
+   Shared pieces (.card, .btn, .seg, .status-pill, .chip, .dot, .tag) come from
+   components.css; this file holds only the page layout and the table. */
+
+/* Page frame.
+   WHAT: header, filter row and table card in one column that fills the shell.
+   WHY height 100%: the shell content area does not scroll, so the table card
+   scrolls by itself and the header and filters stay in view. */
+.sl-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+  padding: 22px 24px;
+}
+
+.sl-head,
+.sl-filters,
+.sl-legend {
+  flex-shrink: 0;
+}
+
+/* Header: page title with a muted totals line. */
+.sl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.sl-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.sl-subline {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filter row: search, Live / period, group switch. */
+.sl-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Search pill. WHY a <label>: a click anywhere on the pill focuses the input. */
+.sl-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 320px;
+  max-width: 100%;
+  padding: 8px 14px;
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  cursor: text;
+  transition: border-color 0.15s;
+}
+
+.sl-search:focus-within {
+  border-color: var(--accent);
+}
+
+.sl-search-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.sl-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--foreground);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+/* WHY: the reset fades placeholders to 50%, which fails contrast. */
+.sl-search-input::placeholder {
+  color: var(--muted-foreground);
+}
+
+/* "Group by project" switch: a role="switch" button with a pill track and a knob.
+   WHAT: the knob slides right and the track fills with the accent when it is on. */
+.sl-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.sl-switch:hover,
+.sl-switch[aria-checked="true"] {
+  color: var(--foreground);
+}
+
+.sl-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  height: 18px;
+  background: var(--surface-track);
+  border-radius: var(--r-pill);
+  transition: background-color 0.15s;
+}
+
+.sl-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--muted-foreground);
+  border-radius: 50%;
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.sl-switch[aria-checked="true"] .sl-switch-track {
+  background: var(--accent);
+}
+
+.sl-switch[aria-checked="true"] .sl-switch-track::after {
+  background: var(--accent-foreground);
+  transform: translateX(12px);
+}
+
+/* Table card.
+   WHAT: the card shrinks to its rows and scrolls when they do not fit; the
+   column headers stick to its top. No top padding, so no row shows above them. */
+.sl-table-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 8px 6px;
+}
+
+/* Column template shared by the header and every row (each is its own grid).
+   WHY fixed widths for the number columns: they line up without measuring.
+   WHY min-width: the sum of the column minimums, gaps and row padding. Below
+   it the card scrolls sideways instead of squeezing the columns together. */
+.sl-table {
+  --sl-cols: minmax(220px, 2.4fr) 96px minmax(110px, 1.1fr) minmax(100px, 1fr) 60px 100px 116px 128px 76px 64px 80px;
+  min-width: 1314px;
+}
+
+/* WHY the transparent 3px left border: a hovered row turns it accent; the
+   header has the same border so its columns stay aligned with the rows. */
+.sl-grid {
+  display: grid;
+  grid-template-columns: var(--sl-cols);
+  column-gap: 14px;
+  align-items: center;
+  padding-inline: 10px;
+  border-left: 3px solid transparent;
+}
+
+.sl-thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.sl-th {
+  padding: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sl-th.is-num,
+.sl-cell.is-num {
+  text-align: right;
+}
+
+/* Sortable header: a button; the sorted column is darker and shows an arrow. */
+.sl-th-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.sl-th-sort.is-num {
+  justify-content: flex-end;
+}
+
+.sl-th-sort:hover,
+.sl-th-sort.is-active {
+  color: var(--foreground);
+}
+
+.sl-th-sort-arrow {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+}
+
+/* Session rows: plain, thin separators, soft hover with the accent left edge. */
+.sl-row {
+  padding-block: 11px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.sl-row:hover,
+.sl-row:focus-visible {
+  background: var(--surface-soft);
+  border-left-color: var(--accent);
+}
+
+.sl-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sl-cell {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.sl-cell.is-muted {
+  color: var(--muted-foreground);
+}
+
+/* Session cell: bold title (+ profile tag), muted summary, short id with copy. */
+.sl-session {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sl-session-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sl-session-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.sl-session-title-row .tag {
+  flex-shrink: 0;
+}
+
+.sl-session-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* WHY align-self: in a column flexbox the button would stretch to the full
+   cell width, and a click anywhere on that line would copy instead of opening. */
+.sl-session-id {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.sl-session-id:hover {
+  color: var(--foreground);
+}
+
+/* Project chip: the name truncates inside the chip. No colour: only the
+   status carries colour on this page. */
+.sl-project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* Tools cell: tool-call counter chip, and an orchid subagent chip with a bot icon. */
+.sl-tools {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.sl-subagents {
+  gap: 4px;
+  color: var(--cat-orchid);
+  background: color-mix(in oklch, var(--cat-orchid) 14%, transparent);
+}
+
+.sl-subagents-icon {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+}
+
+/* Group-by-project header row: chevron, project dot, name, session count chip. */
+.sl-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 10px 10px 13px;
+  font-size: 13px;
+  color: var(--foreground);
+  text-align: left;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.sl-group:hover {
+  background: var(--surface-soft);
+}
+
+.sl-group-chevron {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  transition: transform 0.15s;
+}
+
+.sl-group-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.sl-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* Load more button under the rows. */
+.sl-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 10px;
+}
+
+/* Empty states: no match (inside the card), and indexing or ingest down (whole page). */
+.sl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.sl-empty.is-page {
+  padding-top: 80px;
+}
+
+/* Amber pulsing "Indexing" pill above the page-level empty state. */
+.sl-indexing {
+  --c: var(--status-warning);
+  margin-bottom: 8px;
+}
+
+.sl-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.sl-empty-body {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* First-load spinner, centred in the page: an accent arc on a soft track. */
+.sl-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.sl-loading-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--surface-track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+/* Status cell: the status pill, then a small Compacted chip when Claude Code
+   summarized earlier turns. Compaction is not a status, so a long live
+   session still shows Live. */
+.sl-status-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sl-compacted { padding: 1px 7px; font-size: 11px; color: var(--muted-foreground); }
+
+/* Legend above the table: one row on desktop widths (wraps only when the
+   window is too narrow). */
+.sl-legend { gap: 4px 18px; }
+.sl-legend b { font-weight: 600; color: var(--foreground); }

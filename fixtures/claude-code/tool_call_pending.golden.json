@@ -1,0 +1,91 @@
+{
+  "session": {
+    "id": "tool_call_pending",
+    "source": "claude-code",
+    "project": "/Users/alice/code/my-app",
+    "startedAt": "2024-01-01T10:00:00Z",
+    "endedAt": "2024-01-01T10:00:05Z",
+    "status": "idle",
+    "relationshipType": "root",
+    "sourceSessionId": "tool_call_pending",
+    "cwd": "/Users/alice/code/my-app",
+    "sourceVersion": "unknown",
+    "metrics": {
+      "messageCount": 2,
+      "userMessageCount": 0,
+      "inputTokens": 100,
+      "outputTokens": 50,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "reasoningTokens": 0,
+      "totalTokens": 150,
+      "hasToolCalls": true,
+      "parserMalformedLines": 0,
+      "isTruncated": false
+    },
+    "turns": []
+  },
+  "messages": [
+    {
+      "id": "tool_call_pending-0",
+      "ordinal": 0,
+      "role": "system",
+      "content": "Read auth.ts",
+      "timestamp": "2024-01-01T10:00:00Z",
+      "sourceMetadata": {
+        "sourceType": "claude-code",
+        "sourceFile": "fixtures/claude-code/tool_call_pending.jsonl",
+        "sourceLine": 1,
+        "sourceVersion": "unknown",
+        "cwd": "/Users/alice/code/my-app"
+      },
+      "isRealUserInput": false
+    },
+    {
+      "id": "tool_call_pending-1",
+      "ordinal": 1,
+      "role": "system",
+      "content": "Reading the file...",
+      "timestamp": "2024-01-01T10:00:05Z",
+      "model": "claude-sonnet-4-20250514",
+      "tokenUsage": {
+        "inputTokens": 100,
+        "outputTokens": 50,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "totalTokens": 150,
+        "usageSemantics": "additive"
+      },
+      "sourceMetadata": {
+        "sourceType": "claude-code",
+        "sourceFile": "fixtures/claude-code/tool_call_pending.jsonl",
+        "sourceLine": 2,
+        "sourceVersion": "unknown",
+        "cwd": "/Users/alice/code/my-app"
+      },
+      "isRealUserInput": false
+    }
+  ],
+  "activities": [
+    {
+      "type": "tool_call",
+      "id": "toolu_orphan",
+      "name": "Read",
+      "category": "Read",
+      "inputJson": "{\"file_path\":\"src/auth.ts\"}",
+      "resultEvents": [],
+      "status": "pending",
+      "messageOrdinal": 1,
+      "sourceLine": 2
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "cursorState": {
+    "offset": 419,
+    "line": 2,
+    "openRecord": false,
+    "recentUuids": [],
+    "titleRank": 0
+  }
+}

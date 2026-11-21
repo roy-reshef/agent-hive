@@ -1,0 +1,810 @@
+/* Hive page (components/hive).
+   WHAT: a 3D stage (canvas plus HTML name plates) with overlays: HUD counters
+   at the top, the toolbox legend on the right and the bee card at the bottom
+   left. The bottom panel (token usage and the hive log, resizable) is below
+   every page (shell-frame.tsx); its styles are here too.
+   WHY overlays on one stage: the hive is the page, like a game screen; the
+   panels float over it and keep the app's color tokens in both themes. */
+
+.hive-root {
+  height: 100%;
+  min-height: 0;
+  padding: 22px 24px;
+  display: flex;
+}
+
+.hive-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: radial-gradient(ellipse at 50% 35%, var(--card), var(--background) 75%);
+}
+
+/* z-index 0 makes the canvas its own stacking context. WHY: the name plate
+   renderer gives each plate a z-index up to the bee count; without this, a
+   plate draws over the overlays. */
+.hive-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.hive-gl {
+  display: block;
+}
+
+.hive-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hive-canvas-fallback,
+.hive-note {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--card) 90%, transparent);
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+/* HUD */
+.hive-hud {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 272px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hive-hud-title {
+  margin-right: 4px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hive-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--card) 88%, transparent);
+}
+
+.hive-stat b {
+  font: 700 15px var(--font-mono);
+  color: var(--foreground);
+}
+
+.hive-stat span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.hive-stat.is-alert {
+  border-color: var(--status-warning);
+}
+
+.hive-stat.is-alert b {
+  color: var(--status-warning);
+}
+
+.hive-hud-controls {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.hive-toggle {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--card) 88%, transparent);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hive-toggle[aria-pressed="true"],
+.hive-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Toolbox legend */
+.hive-toolbox {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 3;
+  width: 248px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  background: color-mix(in oklch, var(--card) 90%, transparent);
+}
+
+.hive-toolbox h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.hive-toolbox ul {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.hive-toolbox li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.hive-toolbox-count {
+  margin-left: auto;
+  font: 700 12px var(--font-mono);
+}
+
+.hive-toolbox-count.is-zero {
+  color: var(--muted-foreground);
+  opacity: 0.6;
+}
+
+.hive-toolbox-hint {
+  margin: 0 0 10px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* A small voxel swatch in a legend row. --c is the data-driven color. */
+.hive-vox {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--c);
+  box-shadow: inset -3px -3px 0 rgb(0 0 0 / 0.25), inset 2px 2px 0 rgb(255 255 255 / 0.25);
+}
+
+/* Bottom panel (hive-panel.tsx), below the page in the shell column: a drag
+   handle on the top edge, tabs, then the open tab.
+   Height: the saved --panel-h, kept between 96px and 60% of the column (the
+   same limits as clampPanelHeight). On a column too short for both, min-height wins.
+   z-index: the handle reaches 7px over the page and must stay on top. */
+.hive-panel {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  height: var(--panel-h, 200px);
+  min-height: 96px;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
+/* Closed with the nav button: the tabs stay mounted but the panel takes no
+   space. WHY needed: display flex above wins over the hidden attribute. */
+.hive-panel[hidden] {
+  display: none;
+}
+
+/* The handle sits on the top border; the grip in its middle is the mark
+   that the edge can be dragged. touch-action none: a touch drag resizes,
+   it does not scroll the page. */
+.hive-panel-handle {
+  position: absolute;
+  top: -7px;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.hive-panel-grip {
+  width: 44px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--muted-foreground);
+  opacity: 0.7;
+}
+
+.hive-panel-handle:hover .hive-panel-grip,
+.hive-panel-handle:focus-visible .hive-panel-grip {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.hive-panel-handle:focus-visible {
+  outline: none;
+}
+
+.hive-panel-tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hive-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hive-panel-tab:hover {
+  color: var(--foreground);
+}
+
+.hive-panel-tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--foreground);
+}
+
+/* Count of unread "needs you" lines on the Chat tab, amber like the HUD. */
+.hive-panel-badge {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--status-warning);
+  color: var(--background);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Count of running jobs on the Jobs tab. WHY gray: it is a live total, not
+   something that needs you; amber stays for "needs you". */
+.hive-panel-badge.is-count {
+  background: var(--muted-foreground);
+}
+
+/* No overflow clip here: the chart tooltip may rise above the panel. */
+.hive-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+}
+
+/* Period control on top of a panel tab (Token usage, Models & projects).
+   WHY a row: a .seg in the flex column above would stretch to full width. */
+.hive-panel-period {
+  display: flex;
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+
+/* Tabs that are not selected stay mounted (they keep their state) but take
+   no space. WHY needed: display flex above wins over the hidden attribute. */
+.hive-panel-body[hidden] {
+  display: none;
+}
+
+/* Empty and error text in a tab. WHY margin auto: in a flex column it sits
+   in the middle of the space under the head. */
+.hive-panel-message {
+  margin: auto;
+  padding: 12px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+/* Hive log (game chat). WHY column-reverse around one block of lines: the
+   browser then keeps the scroll at the newest line (the bottom) when lines
+   come in or the panel height changes, and few lines sit at the bottom. */
+.hive-log {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-y: auto;
+  font: 12px/1.6 var(--font-mono);
+}
+
+.hive-log-lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.hive-log-line {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.hive-log-time {
+  color: var(--muted-foreground);
+}
+
+.hive-log-who {
+  flex-shrink: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.hive-log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hive-log-text.is-needs {
+  font-weight: 700;
+  color: var(--status-warning);
+}
+
+.hive-log-text.is-error {
+  color: var(--destructive);
+}
+
+.hive-log-text.is-skill {
+  color: var(--cat-lime);
+}
+
+.hive-log-text.is-live,
+.hive-log-text.is-home,
+.hive-log-text.is-replied {
+  color: var(--muted-foreground);
+}
+
+/* Jobs tab (components/hive/jobs-tab.tsx): one table row per background job,
+   cron or /loop wake-up. WHY the label cell takes the free width and cuts
+   with an ellipsis: commands and cron prompts can be long. */
+.hive-jobs {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.hive-jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.hive-jobs-table th {
+  position: sticky;
+  top: 0;
+  padding: 2px 8px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.hive-jobs-table td {
+  padding: 3px 8px;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.hive-jobs-label {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+
+.hive-jobs-session a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.hive-jobs-session a:hover {
+  text-decoration: underline;
+}
+
+.hive-jobs-when {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+}
+
+/* WHY a flex row inside the cell: a cell with display flex is no table cell
+   any more, and its row border breaks. */
+.hive-jobs-action {
+  text-align: right;
+}
+
+.hive-jobs-action-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hive-jobs-btn {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.hive-jobs-btn.is-danger:not(:disabled) {
+  color: var(--background);
+  background: var(--destructive);
+  border-color: var(--destructive);
+}
+
+.hive-jobs-btn.is-danger:hover:not(:disabled) {
+  color: var(--background);
+}
+
+.hive-jobs-sent {
+  color: var(--muted-foreground);
+}
+
+.hive-jobs-error {
+  color: var(--destructive);
+}
+
+/* Bee card */
+.hive-card {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 4;
+  width: 320px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-inner);
+  background: var(--card);
+}
+
+.hive-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+/* A session name can be a long first prompt or a URL. */
+.hive-card-head b {
+  overflow-wrap: anywhere;
+}
+
+.hive-card-close {
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.hive-card dl {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+
+.hive-card dt {
+  color: var(--muted-foreground);
+}
+
+.hive-card dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hive-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.hive-card-button {
+  flex: 1;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-chip);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.hive-card-button.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.hive-card-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Why the Terminal button is disabled, under it. */
+.hive-card-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-align: right;
+}
+
+/* Name plates, cell and flower signs (HTML over the canvas, CSS2DRenderer). */
+.hive-plate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--card) 90%, transparent);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateY(-6px);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Short name: the initials of the bee's sidebar icon, in the same round chip.
+   WHY a neutral ring: the plate shows no state; the sidebar ring does. */
+.hive-plate-initials {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Session names can be a whole first prompt: cut them, the title has the rest. */
+.hive-plate b {
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hive-plate.is-waiting {
+  border-color: var(--status-warning);
+  box-shadow: 0 0 12px color-mix(in oklch, var(--status-warning) 55%, transparent);
+}
+
+.hive-plate-skill {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--cat-lime);
+  color: var(--background);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+/* Project sign under a hole: the last folder of the session cwd.
+   WHY a solid pill in the text color: thin gray text on the dark floor was hard
+   to read. WHY a pill: its shape tells it apart from a bee's plate. */
+.hive-cell-sign {
+  padding: 1px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--card) 92%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hive-flower-sign {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--card) 85%, transparent);
+  color: var(--foreground);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateY(-34px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hive-plate.is-waiting {
+    box-shadow: none;
+  }
+}
+
+/* Context fill bar in the bee card. --fill is the data-driven width. */
+.hive-card-bar {
+  display: block;
+  height: 5px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-track);
+}
+
+.hive-card-bar i {
+  display: block;
+  width: var(--fill);
+  height: 100%;
+  background: var(--cat-amber);
+}
+
+/* A worker's plate is smaller than a main bee's. */
+.hive-plate.is-worker {
+  padding: 1px 5px;
+  font-size: 10px;
+  opacity: 0.9;
+}
+
+/* ===================================================================
+   Token usage tab
+   =================================================================== */
+
+/* Token usage tab under the period: the totals column (left) and the chart
+   (right). WHY a fixed column: the chart takes the rest of the width. */
+.token-usage { flex: 1; min-height: 0; display: flex; gap: 16px; }
+
+/* Totals column (token-totals.tsx): one row per number, label left, value right. */
+.token-totals { flex: 0 0 200px; display: flex; flex-direction: column; gap: 2px; margin: 0; overflow-y: auto; font-size: 12px; line-height: 18px; }
+
+.token-totals-row { display: flex; justify-content: space-between; gap: 8px; cursor: default; }
+
+.token-totals-label { color: var(--muted-foreground); }
+
+.token-totals-value { margin: 0; color: var(--foreground); }
+
+.token-totals-row.is-cost .token-totals-value { font-weight: 650; color: var(--accent); }
+
+/* Chart (TokenChart, moved from the overview). WHY a flex column: the plot
+   takes the panel height under the head, so it grows with a drag. */
+.token-card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+.token-card .card-head { margin-bottom: 4px; font-size: 12px; }
+
+/* Area chart of tokens per hour (Today) or per day (7D, 30D). The SVG stretches to the plot box, so
+   axis labels, the hover dot and the tooltip are HTML on top of it.
+   --x / --y place them as a percent of the plot box. */
+.token-chart-loading { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; }
+
+.token-chart-skel-plot { width: 100%; flex: 1; min-height: 24px; }
+
+.token-chart-skel-axis { display: flex; justify-content: space-between; }
+
+.token-chart-skel-tick { width: 48px; height: 12px; }
+
+.token-chart-plot { position: relative; flex: 1; min-height: 24px; }
+
+.token-chart-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+.token-chart-grid { stroke: var(--line-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.token-chart-line { fill: none; stroke: var(--accent); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+
+/* Area fill: accent fading to transparent towards the baseline. */
+.token-chart-fill-top { stop-color: var(--accent); stop-opacity: 0.35; }
+
+.token-chart-fill-bottom { stop-color: var(--accent); stop-opacity: 0; }
+
+.token-chart-cross { stroke: color-mix(in oklch, var(--accent) 45%, transparent); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+
+/* Card-coloured background so the label stays readable over a grid line. */
+/* X axis: hours (Today) or day numbers (7D, 30D) under the plot. A fixed
+   band outside the flex plot, so the card height includes it. Same muted
+   style as the Y ticks. */
+.token-chart-xaxis { position: relative; flex-shrink: 0; height: 16px; margin-top: 4px; font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
+
+.token-chart-xtick { position: absolute; left: var(--x); transform: translateX(-50%); white-space: nowrap; }
+
+.token-chart-ytick { position: absolute; right: 0; top: var(--y); transform: translateY(-50%); padding-left: 4px; font-size: 11px; line-height: 1; color: var(--muted-foreground); background: var(--card); pointer-events: none; }
+
+/* Card-coloured ring, not a glow, so the dot stands off the line. */
+.token-chart-dot { position: absolute; left: var(--x); top: var(--y); width: 10px; height: 10px; transform: translate(-50%, -50%); background: var(--accent); border: 2px solid var(--card); border-radius: 50%; pointer-events: none; }
+
+.token-chart-tip { position: absolute; left: var(--x); top: var(--y); z-index: 20; transform: translate(-50%, calc(-100% - 12px)); min-width: 96px; padding: 8px 10px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-inner); pointer-events: none; }
+
+.token-chart-tip-date { margin-bottom: 4px; font-size: 12px; color: var(--muted-foreground); }
+
+.token-chart-tip-value { margin-bottom: 4px; font-size: 16px; font-weight: 700; line-height: 1; color: var(--accent); }
+
+.token-chart-tip-io { font-size: 12px; color: var(--muted-foreground); }
+
+/* ===================================================================
+   Models & projects tab (moved from the overview)
+   =================================================================== */
+
+/* Top models and Top projects side by side; each list scrolls inside. */
+.hive-rankings { flex: 1; min-height: 0; display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+.ranking-card { display: flex; flex-direction: column; min-height: 0; }
+
+.ranking-card .card-head { min-height: 24px; margin-bottom: 4px; font-size: 12px; }
+
+/* Ranking cards (TopModelsTable and TopProjectsTable share this markup):
+   colour square + name, value · share, and a share bar under each row.
+   --c is the row colour, --w the bar width. */
+.ranking-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+
+.ranking-row { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; padding: 7px 0; font-size: 13px; }
+
+.ranking-row-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.ranking-row-swatch { flex-shrink: 0; width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+
+.ranking-row-label { font-size: 12.5px; color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ranking-row-num { font-size: 12.5px; color: var(--muted-foreground); white-space: nowrap; }
+
+.ranking-row-bar { grid-column: 1 / -1; height: 10px; overflow: hidden; background: var(--surface-track); border-radius: var(--r-pill); }
+
+.ranking-row-bar-fill { display: block; width: var(--w); height: 100%; background: var(--c); border-radius: inherit; }
+
+/* Ranking skeleton: a name line and a bar per row, same spacing as a row. */
+.ranking-skel-row { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 7px 0; }
+
+.ranking-skel-line { width: 60%; height: 13px; }
+
+.ranking-skel-bar { width: 100%; height: 10px; border-radius: var(--r-pill); }

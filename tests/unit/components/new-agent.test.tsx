@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+
+/**
+ * New agent tests: the "+" in the left bar and its dialog.
+ *
+ * WHY: the "+" must show only while the dashboard can start a claude. The
+ * dialog must offer the profile you look at and the directory of its newest
+ * session, send what you chose, open the new claude's page, show why a
+ * start failed, and close on Escape or a click outside it.
+ */
+
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProfileStore } from '@/stores/profile-store'
+
+const push = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
+vi.mock('@/lib/agent-tools/client-hooks', () => ({
+  useAgentTool: () => ({ toolId: 'claude-code', href: (route: string) => `/claude-code${route}` }),
+  useProfiles: () => ({ profiles: [{ name: 'default' }, { name: 'personal' }], loading: false }),
+}))
+
+import { NewAgentButton } from '@/components/terminal/new-agent'
+
+/** A fake BFF: control on or off, sessions of each profile, and the answer to a start. */
+function stubBff(opts: { available: boolean; start?: { status: number; body: unknown } }) {
+  const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/agent-tools/claude-code/agents' && init?.method === 'POST') {
+      return Response.json(opts.start?.body ?? {}, { status: opts.start?.status ?? 201 })
+    }
+    if (url === '/api/agent-tools/claude-code/agents') return Response.json({ available: opts.available })
+    if (url.startsWith('/api/agent-tools/claude-code/dirs?')) {
+      return Response.json({ dir: '/w', parent: '/', home: '/h', dirs: [], truncated: false })
+    }
+    if (url.startsWith('/api/agent-tools/claude-code/sessions?')) {
+      const profile = new URL(url, 'http://x').searchParams.get('profile')
+      return Response.json({ sessions: [{ cwd: `/w/${profile}-new` }, { cwd: `/w/${profile}-old` }] })
+    }
+    return new Response('{}', { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetchSpy)
+  return fetchSpy
+}
+
+beforeEach(() => {
+  useProfileStore.setState({ profile: 'personal' })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  push.mockClear()
+})
+
+describe('NewAgentButton', () => {
+  it('shows nothing while terminal control is off', async () => {
+    const fetchSpy = stubBff({ available: false })
+    const { container } = render(<NewAgentButton />)
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('starts claude with the chosen profile and directory, then opens its page', async () => {
+    const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-app-ab12' } } })
+    render(<NewAgentButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+
+    // The header's profile, and the directory of its newest session, with "/" so its folders show.
+    expect(screen.getByRole('radio', { name: 'personal' })).toHaveAttribute('aria-checked', 'true')
+    const dir = screen.getByRole('combobox', { name: 'Directory' })
+    await waitFor(() => expect(dir).toHaveValue('/w/personal-new/'))
+
+    fireEvent.click(screen.getByRole('radio', { name: 'default' }))
+    await waitFor(() => expect(dir).toHaveValue('/w/default-new/'))
+    fireEvent.change(dir, { target: { value: '~/dev/app' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start claude' }))
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/claude-code/agents/claude-app-ab12'))
+    const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ profile: 'default', cwd: '~/dev/app', cols: 120, rows: 32 })
+  })
+
+  it("shows why the start failed, and stays open", async () => {
+    stubBff({ available: true, start: { status: 400, body: { error: 'No such directory: /nope' } } })
+    render(<NewAgentButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Directory' }), { target: { value: '/nope' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start claude' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No such directory: /nope')
+    expect(screen.getByRole('dialog', { name: 'New agent' })).toBeInTheDocument()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('closes on Escape and on a click outside the dialog, not on a click inside it', async () => {
+    stubBff({ available: true })
+    render(<NewAgentButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+    const dialog = screen.getByRole('dialog', { name: 'New agent' })
+
+    fireEvent.pointerDown(dialog)
+    expect(screen.getByRole('dialog', { name: 'New agent' })).toBeInTheDocument()
+    fireEvent.pointerDown(dialog.parentElement as HTMLElement)
+    expect(screen.queryByRole('dialog', { name: 'New agent' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'New agent' })).not.toBeInTheDocument()
+  })
+})

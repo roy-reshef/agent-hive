@@ -1,0 +1,223 @@
+/* Live terminal on the session page (components/terminal/*).
+   WHAT: the terminal and shell toggles in the replay header, the terminal
+   panel that takes the place of the turn list, and the shell panel in the
+   side column.
+   WHY dark in both themes: claude draws its screen for a dark terminal by
+   default, as in most terminal tabs. xterm.js reads these variables.
+   WHY --terminal-you-*: claude paints your messages grey, close to the
+   agent's text. The terminal paints those rows in the accent hue, as the
+   replay shows your turns (lib/terminal/your-messages.ts). They are hex
+   because xterm.js decorations take only #rrggbb. */
+
+.session-terminal {
+  --terminal-bg: oklch(0.17 0.012 295);
+  --terminal-fg: oklch(0.93 0.01 295);
+  --terminal-you-bg: #442f6a; /* oklch(0.36 0.1 298) */
+  --terminal-you-fg: #e8e7ee; /* --terminal-fg */
+  --terminal-font: var(--font-mono), ui-monospace, monospace;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.session-terminal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+
+.session-terminal-status {
+  font-weight: 600;
+  color: var(--muted-foreground);
+
+  &.is-attached { color: var(--status-success); }
+  &.is-ended, &.is-failed { color: var(--status-warning); }
+}
+
+.session-terminal-hint {
+  color: var(--muted-foreground);
+}
+
+.session-terminal-screen {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--terminal-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.shell-toggle.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.terminal-toggle-icon,
+.shell-toggle-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Replay | Terminal switch in the session header (TerminalToggle), with the
+   reason next to it when the session has no terminal. */
+.terminal-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.terminal-switch .seg-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.terminal-switch-reason {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+/* Continue dialog (continue-session.tsx): the text and the folder; the rest
+   is the New agent dialog's look (shell.css). */
+.continue-note {
+  color: var(--muted-foreground);
+}
+
+.continue-folder {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* The shell panel in the side column (SessionTerminal kind "shell"). */
+.session-terminal-close {
+  margin-left: auto;
+}
+
+/* New agent page (app/(tool-shell)/[tool]/agents/[name]/page.tsx).
+   WHAT: a title row, then the terminal of the new claude filling the page. */
+.new-agent-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+}
+
+.new-agent-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.new-agent-page-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.new-agent-page-name {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.new-agent-page-note {
+  font-size: 12px;
+  color: var(--destructive);
+}
+
+/* End session (components/terminal/end-session.tsx).
+   WHAT: the End button of the session page header, and the popover of the
+   button and of the sidebar icon menu.
+   WHY position fixed with --pop-top / --pop-left: the sidebar agent list
+   scrolls and would cut off a popover inside it; the component computes the
+   corner from the anchor and keeps it inside the window. */
+.end-session-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.end-session-button.is-active,
+.end-session-button:hover:not(:disabled) {
+  color: var(--destructive);
+  border-color: var(--destructive);
+}
+
+.end-session-popover {
+  position: fixed;
+  top: var(--pop-top);
+  left: var(--pop-left);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 260px;
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--background) 60%, transparent);
+}
+
+.end-session-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.end-session-text {
+  color: var(--muted-foreground);
+}
+
+.end-session-error {
+  color: var(--destructive);
+}
+
+.end-session-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--destructive);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-inner);
+  cursor: pointer;
+}
+
+.end-session-menu-item svg {
+  width: 14px;
+  height: 14px;
+}
+
+.end-session-menu-item:hover {
+  background: var(--surface-soft);
+}
+
+.end-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.end-session-confirm:not(:disabled) {
+  color: var(--background);
+  background: var(--destructive);
+  border-color: var(--destructive);
+}
+
+.end-session-confirm:hover:not(:disabled) {
+  color: var(--background);
+}
+

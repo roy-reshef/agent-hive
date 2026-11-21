@@ -1,0 +1,180 @@
+/* Settings page (components/settings/settings-page.tsx, notification-settings.tsx).
+   WHAT: the page title, then the section links on the left and the card of the
+   open section on the right; a narrow window puts the links above the card.
+   WHY the page scrolls by itself: the shell content area does not scroll. */
+.settings-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 24px;
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.settings-body {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 680px);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-section-link {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  border-radius: var(--r-inner);
+  transition: color 150ms, background-color 150ms;
+}
+
+@media (hover: hover) {
+  .settings-section-link:hover {
+    color: var(--foreground);
+    background-color: var(--surface-soft);
+  }
+}
+
+.settings-section-link.is-active {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+@media (max-width: 720px) {
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-sections {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+/* Section card: title, intro, then groups of setting rows. */
+.settings-panel-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.settings-intro {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.settings-group-title {
+  margin: 20px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* One setting: label and note on the left, the control on the right.
+   WHY wrap: in a narrow card a wide control (the wait choices) goes below the text. */
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.settings-row-text {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.settings-row-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* The wait choices: one line each, and the selected one stays readable while the
+   section is off (the shared disabled style mutes the text on the accent fill). */
+.settings-wait {
+  flex-shrink: 0;
+}
+
+.settings-wait .seg-option {
+  white-space: nowrap;
+}
+
+.settings-wait .seg-option.is-active:disabled {
+  color: var(--accent-foreground);
+}
+
+/* On/off switch: a role="switch" button with a pill track and a knob.
+   WHAT: the knob slides right and the track fills with the accent when it is on. */
+.settings-switch {
+  flex-shrink: 0;
+  padding: 4px 2px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+
+.settings-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.settings-switch-track {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 18px;
+  background: var(--surface-track);
+  border-radius: var(--r-pill);
+  transition: background-color 0.15s;
+}
+
+.settings-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--muted-foreground);
+  border-radius: 50%;
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.settings-switch[aria-checked="true"] .settings-switch-track {
+  background: var(--accent);
+}
+
+.settings-switch[aria-checked="true"] .settings-switch-track::after {
+  background: var(--accent-foreground);
+  transform: translateX(12px);
+}

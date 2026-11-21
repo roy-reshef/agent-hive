@@ -1,0 +1,459 @@
+/* Shared pieces used by more than one page: status pills, badges, chips, skeletons, copy buttons. */
+
+/* Shared animations (same timing as the former Tailwind animate-spin / animate-pulse). */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Skeleton (components/ui/skeleton.tsx).
+   WHAT: the pulsing, rounded, soft placeholder block.
+   WHY no size here: callers pass their own class (in their area CSS, which loads
+   after this file) for size and placement, so a single-class caller rule wins. */
+.skeleton {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  border-radius: var(--r-inner);
+  background-color: var(--surface-chip);
+}
+
+/* Copy button (components/ui/copy-button.tsx).
+   WHAT: small round icon-only button, muted, accent with a soft fill on hover.
+   WHY a host class: the caller puts `copy-button-host` on the element whose hover
+   reveals the button (a message bubble), so the button can sit deep inside it.
+   Keyboard focus also reveals it, so a tabbed-to button is never invisible. */
+.copy-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 4px;
+  color: var(--muted-foreground);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms, color 150ms, background-color 150ms;
+}
+
+@media (hover: hover) {
+  .copy-button-host:hover .copy-button {
+    opacity: 1;
+  }
+
+  .copy-button:hover {
+    color: var(--accent);
+    background-color: var(--accent-soft);
+  }
+}
+
+.copy-button:focus-visible {
+  opacity: 1;
+}
+
+.copy-button-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.copy-button-icon.is-copied {
+  color: var(--accent);
+}
+
+/* Session ID copy button (components/ui/session-id-copy-button.tsx).
+   WHAT: the ID text with a small muted copy icon that turns accent on hover and
+   becomes an accent check after a copy. The caller styles the ID text.
+   WHY .is-reveal: with showCopyIconOnHover the icon shows only while the button
+   is hovered or focused. */
+.session-id-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+
+.session-id-copy-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: opacity 150ms, color 150ms;
+}
+
+.session-id-copy-icon.is-copied {
+  color: var(--accent);
+}
+
+.session-id-copy-icon.is-reveal {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .session-id-copy:hover .session-id-copy-icon {
+    color: var(--accent);
+  }
+
+  .session-id-copy:hover .session-id-copy-icon.is-reveal {
+    opacity: 1;
+  }
+}
+
+.session-id-copy:focus-visible .session-id-copy-icon.is-reveal {
+  opacity: 1;
+}
+
+@keyframes hud-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ===================================================================
+   Look C building blocks, shared by every page.
+   Use these classes in markup; page files add only page-specific layout.
+   =================================================================== */
+
+/* Card: the rounded surface every panel sits on. */
+.card {
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+
+/* Card title row: title on the left, controls or a note on the right. */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+/* Card title with an optional help button next to it. */
+.card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-note {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+/* Segmented control: a pill with options; the selected one is filled. */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+}
+
+.seg-option {
+  padding: 5px 13px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.seg-option:hover {
+  color: var(--foreground);
+}
+
+.seg-option.is-active {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+
+/* A disabled option (Terminal without a terminal): dim, and no hover color. */
+.seg-option:disabled,
+.seg-option:disabled:hover {
+  color: var(--muted-foreground);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.seg.is-small .seg-option {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+/* Pill button with text. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Square button with an icon. */
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Status pill: a tinted pill with a dot. Set --c to the status colour. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--c, var(--muted-foreground));
+  background: color-mix(in oklch, var(--c, var(--muted-foreground)) 16%, transparent);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+
+.status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-pill.is-pulsing::before {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Chip: a small grey pill for ids, project names and counters. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 9px;
+  font-size: 12px;
+  color: var(--foreground);
+  background: var(--surface-chip);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.is-mono {
+  font-family: var(--font-mono);
+}
+
+/* Colour dot inside a chip or a list row. Set --c. */
+.dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c, var(--muted-foreground));
+}
+
+/* Tag: a small accent pill, for example the profile name on a session row. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+
+/* Numbers that line up in columns. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Monospace text: ids, paths, model names, commands, code. */
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Help button (?) and its popover (components/ui/help-tip.tsx).
+   WHY: every card explains what it shows and what the numbers mean, without
+   taking space until asked. The popover sits under the button, above other
+   cards (z-index), and wraps at 300px. */
+.help-tip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.help-tip-button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.help-tip-button:hover,
+.help-tip-button[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.help-tip-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.help-tip-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -8px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  max-width: 300px;
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--background) 60%, transparent);
+}
+
+.help-tip-popover.is-end {
+  left: auto;
+  right: -8px;
+}
+
+.help-tip-title {
+  font-weight: 600;
+}
+
+.help-tip-popover p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.help-tip-popover ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  color: var(--muted-foreground);
+}
+
+.help-tip-popover li + li {
+  margin-top: 4px;
+}
+
+.help-tip-popover b {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.help-tip-popover code {
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--surface-chip);
+  border-radius: 4px;
+}
+
+/* Legend row under a chart or list: small coloured marks with labels. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c, var(--accent));
+}
+
+.legend-swatch.is-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.legend-swatch.is-line {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}

@@ -1,0 +1,1537 @@
+/* Session replay page (look C): header with stat boxes, search bar, turn list
+   card, turn cards with soft activity rows, inspector card, and the markdown
+   typography used inside turns. Shared pieces (.card, .btn, .icon-btn, .chip,
+   .dot, .status-pill, .num, .mono) live in components.css. */
+
+/* ===================================================================
+   Markdown content (markdown-content.tsx)
+   WHAT: typography for rendered messages, thinking and injected context.
+   WHY: sizes are in em, so the same rules fit the 14px turn text and the
+   smaller text in activity blocks.
+   =================================================================== */
+.md-content {
+  overflow-wrap: break-word;
+
+  & > :first-child { margin-top: 0; }
+
+  & p {
+    margin: 0;
+
+    &:not(:last-child) {
+      margin-bottom: 0.6em;
+    }
+  }
+
+  & h1, & h2, & h3, & h4, & h5, & h6 {
+    margin: 0.9em 0 0.4em;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--foreground);
+  }
+
+  & h1 { font-size: 1.25em; }
+  & h2 { font-size: 1.15em; }
+  & h3 { font-size: 1.05em; }
+  & h4, & h5, & h6 { font-size: 1em; }
+
+  & ul, & ol {
+    margin: 0.35em 0;
+    padding-left: 1.4em;
+  }
+
+  & ul { list-style-type: disc; }
+  & ol { list-style-type: decimal; }
+
+  & li {
+    margin: 0.15em 0;
+
+    &::marker { color: var(--muted-foreground); }
+
+    & > p:first-child { display: inline; }
+
+    & > ul, & > ol {
+      margin: 0.15em 0;
+    }
+  }
+
+  /* Inline code: a small mono chip. */
+  & code {
+    padding: 1px 6px;
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: var(--surface-chip);
+    border-radius: 6px;
+    word-break: break-word;
+  }
+
+  /* Code block: an inner rounded block; its code drops the chip look. */
+  & pre {
+    margin: 0.6em 0;
+    padding: 12px 14px;
+    line-height: 1.55;
+    background: var(--surface-soft);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-inner);
+    overflow-x: auto;
+
+    & code {
+      padding: 0;
+      font-size: 0.9em;
+      background: none;
+      border-radius: 0;
+      word-break: normal;
+    }
+  }
+
+  & blockquote {
+    margin: 0.6em 0;
+    padding-left: 0.8em;
+    color: var(--muted-foreground);
+    border-left: 3px solid var(--border);
+  }
+
+  & a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  & hr {
+    margin: 0.75em 0;
+    border: none;
+    border-top: 1px solid var(--border);
+  }
+
+  & table {
+    width: 100%;
+    margin: 0.6em 0;
+    font-size: 0.9em;
+    border-collapse: collapse;
+  }
+
+  & th, & td {
+    padding: 0.35em 0.6em;
+    text-align: left;
+    border: 1px solid var(--border);
+  }
+
+  & th {
+    font-weight: 600;
+    background: var(--surface-soft);
+  }
+
+  & img {
+    max-width: 100%;
+    border-radius: var(--r-inner);
+  }
+}
+
+/* Search hit inside markdown: an accent tint behind the matched text. */
+.markdown-content-mark {
+  padding: 0 2px;
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--accent) 30%, transparent);
+  border-radius: 4px;
+}
+
+/* ===================================================================
+   Page states (sessions/[sessionId]/page.tsx)
+   WHAT: not-found and error messages in a centred card; loading skeletons.
+   WHY: the page fills the shell content area, so the card centres in it.
+   =================================================================== */
+.session-replay-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 24px;
+}
+
+.session-replay-state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 28px 32px;
+  text-align: center;
+}
+
+.session-replay-state-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.session-replay-state-title.is-error {
+  color: var(--destructive);
+}
+
+.session-replay-state-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.session-replay-state-card .btn {
+  margin-top: 6px;
+}
+
+.session-replay-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 20px 22px;
+}
+
+/* Skeleton size and shape (Skeleton adds .skeleton for the pulse and colour). */
+.session-replay-skel {
+  width: 100%;
+  height: 8rem;
+  border-radius: var(--r-card);
+}
+
+/* ===================================================================
+   Trace thread frame (trace-thread.tsx)
+   WHAT: header, search bar, then a grid of turn list, turns and inspector.
+   WHY: the page fills the shell height; only the turn list, the turns column
+   and the inspector scroll, so the header and the search bar stay in view.
+   =================================================================== */
+.trace-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 20px 22px 16px;
+}
+
+/* Below the header: the main column (search bar and turns, or the terminal)
+   and the side column (session shell and notes) right of it. */
+.trace-thread-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--gap);
+}
+
+.trace-thread-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Side column (components/replay/side-column.tsx): the shell above the notes.
+   WHAT: --side-width and --side-split come from the drag handles.
+   WHY a width that pushes the main view: an overlay would hide the right part
+   of claude's output. The max-width keeps MAIN_MIN_PX (320px) for the main
+   view when a saved width is too wide for this window. */
+.session-side {
+  position: relative;
+  flex: 0 0 var(--side-width);
+  max-width: calc(100% - 320px);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-side-top,
+.session-side-bottom {
+  flex: 1 1 0px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-side.is-split .session-side-top { flex: var(--side-split) 1 0px; }
+.session-side.is-split .session-side-bottom { flex: calc(1 - var(--side-split)) 1 0px; }
+
+/* The handles fill the gaps: the width handle the gap left of the column,
+   the split handle the gap between shell and notes. A line shows on hover and focus. */
+.session-side-width,
+.session-side-split {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    border-radius: var(--r-pill);
+    background: var(--muted-foreground);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+
+  &:hover::after, &:focus-visible::after {
+    background: var(--accent);
+    opacity: 1;
+  }
+
+  &:focus-visible { outline: none; }
+}
+
+.session-side-width {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--gap));
+  z-index: 1;
+  width: var(--gap);
+  cursor: col-resize;
+
+  &::after { width: 3px; height: 44px; }
+}
+
+.session-side-split {
+  flex: 0 0 var(--gap);
+  cursor: row-resize;
+
+  &::after { width: 44px; height: 3px; }
+}
+
+/* Narrow windows: the column goes below the main view, at a fixed share. */
+@media (max-width: 900px) {
+  .trace-thread-body:has(.session-side) { flex-direction: column; }
+  .session-side { flex-basis: 45%; max-width: none; }
+  .session-side-width { display: none; }
+}
+
+/* Header: back button, title block, stat boxes, status pill, inspector toggle. */
+.trace-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.trace-thread-back {
+  flex-shrink: 0;
+}
+
+.trace-thread-title-block {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.trace-thread-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Subline: id chip (copies the id), project path, model, parent-session link. */
+.trace-thread-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.trace-thread-id {
+  flex-shrink: 0;
+  font-feature-settings: "zero" 1;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.trace-thread-id:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.trace-thread-path,
+.trace-thread-model {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-thread-model {
+  flex-shrink: 0;
+}
+
+/* "Spawned": a small orchid pill that opens the parent session. */
+.trace-thread-spawned {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cat-orchid);
+  background: color-mix(in oklch, var(--cat-orchid) 16%, transparent);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.trace-thread-spawned:hover {
+  background: color-mix(in oklch, var(--cat-orchid) 26%, transparent);
+}
+
+.trace-thread-spawned-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Stat boxes: small rounded boxes, muted label over a bold value. */
+.trace-thread-stats {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.trace-thread-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 56px;
+  padding: 6px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+}
+
+.trace-thread-stat-label {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.trace-thread-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+
+.trace-thread-stat-value.is-accent {
+  color: var(--accent);
+}
+
+/* Search bar row: search pill, match buttons, then the turn stepper on the right. */
+.trace-thread-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trace-thread-steps,
+.trace-thread-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trace-thread-nav {
+  margin-left: auto;
+}
+
+.trace-thread-nav .icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.trace-thread-pos {
+  min-width: 64px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--foreground);
+}
+
+.trace-thread-pos-of {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.trace-thread-hint {
+  padding-left: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* Grid: turn list | turns | inspector (when open). One row that fills the height. */
+.trace-thread-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.trace-thread-grid.has-inspector {
+  grid-template-columns: 250px minmax(0, 1fr) 300px;
+}
+
+/* Turns column: the scroll container the search, j / k and scroll tracking use. */
+.trace-thread-turns {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.trace-thread-turns-pad {
+  padding: 0 4px 24px 0;
+}
+
+/* Virtual list: TanStack Virtual gives the total height and each row offset. */
+.trace-thread-virtual-space {
+  position: relative;
+  width: 100%;
+  height: var(--space-height);
+}
+
+.trace-thread-virtual-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-bottom: var(--gap);
+  transform: translateY(var(--row-y));
+}
+
+.trace-thread-load-row {
+  display: flex;
+  justify-content: center;
+}
+
+.trace-thread-end {
+  padding: 20px 12px 8px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+/* ===================================================================
+   Replay search bar (replay-search-bar.tsx)
+   WHAT: a pill input with the icon on the left and the match counter, clear
+   button or "/" key hint on the right.
+   WHY absolute parts: they sit inside the pill without changing the input width.
+   =================================================================== */
+.replay-search {
+  position: relative;
+  flex: 0 1 360px;
+  min-width: 220px;
+}
+
+.replay-search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  display: inline-flex;
+  color: var(--muted-foreground);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.replay-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 64px 0 38px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.replay-search-input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.replay-search-input:focus {
+  border-color: var(--accent);
+}
+
+.replay-search-count {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* With a query the clear button takes the right end, so the counter moves left. */
+.replay-search-count.has-query {
+  right: 38px;
+}
+
+.replay-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--muted-foreground);
+  border-radius: var(--r-pill);
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.replay-search-clear:hover {
+  color: var(--foreground);
+  background: var(--surface-chip);
+}
+
+.replay-search-clear-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.replay-search-kbd {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  background: var(--surface-chip);
+  border-radius: 6px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* ===================================================================
+   Turn list card (Spine in trace-thread.tsx)
+   WHAT: one row per turn: number, truncated title, activity count chip.
+   WHY start-aligned with a max height: a short list stays a short card, a long
+   one scrolls inside the card.
+   =================================================================== */
+.trace-spine {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  max-height: 100%;
+  min-height: 0;
+  padding: 14px 10px 10px;
+}
+
+.trace-spine > .card-head {
+  margin-bottom: 8px;
+  padding: 0 8px;
+}
+
+.trace-spine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.trace-spine-item {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--muted-foreground);
+  border-radius: var(--r-inner);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.trace-spine-item:hover {
+  color: var(--foreground);
+  background: var(--surface-soft);
+}
+
+.trace-spine-item.is-selected {
+  color: var(--foreground);
+  background: var(--accent-soft);
+}
+
+.trace-spine-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.trace-spine-num {
+  font-size: 11px;
+}
+
+.trace-spine-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-spine-count {
+  padding: 0 7px;
+  font-size: 11px;
+  color: inherit;
+}
+
+/* ===================================================================
+   Turn card (TurnCard in trace-thread.tsx)
+   WHAT: one card per turn: head row (number, meta, time), "You" message,
+   activity rows, "Claude" messages.
+   WHY a column with a gap: activity rows and messages interleave in the
+   order they happened, and the gap spaces them evenly.
+   =================================================================== */
+.trace-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px;
+  transition: border-color 0.15s;
+}
+
+.trace-turn + .trace-turn {
+  margin-top: var(--gap);
+}
+
+/* Focused turn (picked in the list, by j / k or by scrolling). */
+.trace-turn.is-focused {
+  border-color: color-mix(in oklch, var(--accent) 50%, var(--border));
+}
+
+.trace-turn-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.trace-turn-num {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.trace-turn-meta {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-turn-time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.trace-turn-message {
+  min-width: 0;
+}
+
+.trace-turn-message.is-asst {
+  margin-top: 6px;
+}
+
+/* Role label on the left, copy button (shown on hover) on the right. */
+.trace-turn-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  margin-bottom: 4px;
+}
+
+.trace-turn-role {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.trace-turn-role.is-user {
+  color: var(--accent);
+}
+
+.trace-turn-role.is-asst {
+  color: var(--cat-cyan);
+}
+
+.trace-turn-msg {
+  max-width: 820px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--foreground);
+}
+
+/* One assistant message with its tool calls. Empty when the message is a
+   tool-call placeholder without tools, so it takes no gap then. */
+.trace-turn-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trace-turn-group:empty {
+  display: none;
+}
+
+/* ===================================================================
+   Inspector card (Inspector in trace-thread.tsx)
+   WHAT: details of the focused turn: time and token boxes, activity list,
+   session context.
+   =================================================================== */
+.trace-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-self: start;
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.trace-inspector > .card-head {
+  margin-bottom: 0;
+}
+
+.trace-inspector-close {
+  width: 28px;
+  height: 28px;
+}
+
+.trace-inspector-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.trace-inspector-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.trace-inspector-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-inner);
+}
+
+.trace-inspector-stat.is-wide {
+  grid-column: 1 / -1;
+}
+
+.trace-inspector-label {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.trace-inspector-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-inspector-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.trace-inspector-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.trace-inspector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trace-inspector-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--surface-soft);
+  border-radius: var(--r-inner);
+}
+
+.trace-inspector-act-name {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.trace-inspector-act-path {
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-inspector-empty {
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.trace-inspector-kv {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.trace-inspector-kv dt {
+  color: var(--muted-foreground);
+}
+
+.trace-inspector-kv dd {
+  min-width: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+/* ===================================================================
+   Activity rows (tool-block.tsx, skill-block.tsx, subagent-block.tsx)
+   WHAT: a soft rounded row: kind pill, name, file or command, duration,
+   status dot, chevron; the expanded body holds inner mono blocks.
+   WHY --c: the kind pill and the status dot take their colour from --c, which
+   the markup sets per tool category or status (data-driven).
+   =================================================================== */
+.activity-row {
+  min-width: 0;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-inner);
+}
+
+.activity-row.is-error {
+  background: color-mix(in oklch, var(--destructive) 6%, transparent);
+  border-color: color-mix(in oklch, var(--destructive) 28%, transparent);
+}
+
+.activity-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--foreground);
+  border-radius: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.activity-row-head:hover {
+  background: var(--surface-soft);
+}
+
+.activity-row-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Kind pill (also the label pill of event blocks): tinted with --c. */
+.activity-row-kind,
+.event-block-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--c, var(--muted-foreground));
+  background: color-mix(in oklch, var(--c, var(--muted-foreground)) 16%, transparent);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+
+.activity-row-kind.is-skill {
+  --c: var(--cat-amber);
+}
+
+.activity-row-kind.is-agent {
+  --c: var(--cat-orchid);
+}
+
+.activity-row-name {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* File path or command: takes the free space, cut with an ellipsis. */
+.activity-row-target {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.activity-row-time {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+/* Status dot (.dot): success green, error red, pending amber and pulsing. */
+.activity-row-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.activity-row-dot.is-pending {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.activity-row-dot.is-agent {
+  --c: var(--cat-orchid);
+}
+
+.activity-row-chev {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.activity-row-chev svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Expanded body: Input / Result / error sections in a column. */
+.activity-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 12px 12px;
+}
+
+.activity-row-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+/* Inner rounded block with mono text (input, result, error). */
+.activity-row-pre {
+  margin: 0;
+  padding: 10px 12px;
+  font: 12px/1.55 var(--font-mono);
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  border-radius: calc(var(--r-inner) - 4px);
+  overflow: auto;
+}
+
+.activity-row-pre.is-error {
+  color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 6%, var(--card));
+  border-color: color-mix(in oklch, var(--destructive) 30%, transparent);
+}
+
+/* Tool block extras: copy button, input expand toggle, diff view, result time. */
+.tool-block-copy {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 4px;
+  color: var(--muted-foreground);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.tool-block-copy:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tool-block-copy-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.tool-block-copy-icon.is-copied {
+  color: var(--accent);
+}
+
+.tool-block-toggle {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.tool-block-toggle:hover {
+  text-decoration: underline;
+}
+
+/* Long diff input, collapsed. */
+.tool-block-diff-collapsed {
+  max-height: 360px;
+  overflow: hidden;
+  border-radius: calc(var(--r-inner) - 4px);
+}
+
+/* Long plain input, collapsed (the block scrolls). */
+.activity-row-pre.tool-block-input-collapsed {
+  max-height: 160px;
+}
+
+/* Diff view: the lines carry their own side padding. */
+.activity-row-pre.tool-block-diff {
+  padding: 8px 0;
+}
+
+.tool-block-diff-line {
+  display: block;
+  padding: 0 12px;
+  line-height: 1.6;
+}
+
+.tool-block-diff-line.is-add {
+  color: var(--status-success);
+  background: color-mix(in oklch, var(--status-success) 14%, transparent);
+}
+
+.tool-block-diff-line.is-del {
+  color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 14%, transparent);
+}
+
+.tool-block-diff-line.is-hdr {
+  color: var(--muted-foreground);
+}
+
+/* Space between result events (not after the last one). */
+.activity-row-pre.tool-block-result-spaced {
+  margin-bottom: 6px;
+}
+
+.tool-block-result-time {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* Subagent body states: depth limit, load button, spinner, error, child turns. */
+.subagent-block-note {
+  padding: 6px 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.subagent-block-load,
+.subagent-block-open {
+  align-self: flex-start;
+}
+
+.subagent-block-open svg {
+  width: 12px;
+  height: 12px;
+}
+
+.subagent-block-loading {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0;
+}
+
+/* Spinner ring: only the bottom side shows. */
+.subagent-block-spinner {
+  width: 16px;
+  height: 16px;
+  border: 0 solid var(--accent);
+  border-bottom-width: 2px;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.subagent-block-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.subagent-block-error-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--destructive);
+}
+
+.subagent-block-error-text {
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.subagent-block-error-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Child turns: indented behind a thin line. */
+.subagent-block-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-soft);
+}
+
+/* ===================================================================
+   Event blocks (thinking-block.tsx, system-event-block.tsx,
+   injected-context-block.tsx)
+   WHAT: the same soft row as activity rows: a label pill with an icon, a
+   one-line preview, a chevron; the expanded body is an inner block.
+   WHY --c on the block: each kind has its own accent colour (thinking blue,
+   system amber, reminders orange, other context muted).
+   =================================================================== */
+.event-block {
+  --c: var(--muted-foreground);
+  min-width: 0;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-inner);
+}
+
+.event-block.is-thinking {
+  --c: var(--cat-blue);
+}
+
+.event-block.is-system {
+  --c: var(--status-warning);
+}
+
+.event-block.is-warning {
+  --c: var(--status-parser-warning);
+}
+
+.event-block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+  border-radius: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.event-block-head:hover {
+  background: var(--surface-soft);
+}
+
+.event-block-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.event-block-kind svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* One-line preview of the collapsed content. */
+.event-block-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.event-block-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.event-block-body {
+  padding: 2px 12px 12px;
+}
+
+/* Expanded content: an inner rounded block (markdown or plain text). */
+.event-block-content {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  border-radius: calc(var(--r-inner) - 4px);
+}
+
+.system-event-block-subtype {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.system-event-block-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.thinking-block-redacted {
+  flex: 1;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted-foreground);
+}
+
+.thinking-block-redacted-note {
+  padding: 2px 0;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted-foreground);
+}
+
+/* ===================================================================
+   Nested turn card (turn-card.tsx)
+   WHAT: a collapsible turn of a subagent, shown inside its subagent row:
+   head row (number, chevron, preview, count chips, copy), then the body.
+   WHY a plain card colour: it stands out from the soft subagent row it sits in.
+   =================================================================== */
+.turn-card {
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  overflow: hidden;
+}
+
+.turn-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.turn-card-header:hover {
+  background: var(--surface-soft);
+}
+
+.turn-card-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.turn-card-num {
+  min-width: 22px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.turn-card-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.turn-card-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Tool / skill / subagent count chip (.chip) with its icon. */
+.turn-card-badge {
+  gap: 4px;
+  padding: 1px 7px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.turn-card-badge-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.turn-card-copy {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 4px;
+  color: var(--muted-foreground);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.turn-card-copy:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.turn-card-copy-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.turn-card-copy-icon.is-copied {
+  color: var(--accent);
+}
+
+/* Body: user message, context blocks, assistant messages and rows, footer. */
+.turn-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.turn-card-user,
+.turn-card-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.turn-card-group:empty {
+  display: none;
+}
+
+.turn-card-asst-head {
+  margin-top: 4px;
+}
+
+.turn-card-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  margin-bottom: 4px;
+}
+
+.turn-card-role {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.turn-card-role.is-user {
+  color: var(--accent);
+}
+
+.turn-card-role.is-asst {
+  color: var(--cat-cyan);
+}
+
+/* Assistant message with its copy button at the top right. */
+.turn-card-asst-msg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.turn-card-msg {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--foreground);
+}
+
+.turn-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  border-top: 1px solid var(--line-soft);
+}
+
+.turn-card-truncated {
+  font-weight: 600;
+  color: var(--status-parser-warning);
+}
+
+/* Compacted chip in the replay header: Claude Code summarized earlier turns. */
+.trace-thread-compacted { font-size: 11px; color: var(--muted-foreground); }

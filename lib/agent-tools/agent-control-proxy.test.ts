@@ -1,0 +1,88 @@
+/**
+ * Tests for the BFF of continuing a session (lib/agent-tools/agent-control-proxy.ts:
+ * continueOptions, continueSession).
+ *
+ * WHY: the browser may choose only the mode and the size. The folder and the
+ * profile must come from ingest, which reads them from the session. Ingest's
+ * status and reason must reach the dialog.
+ */
+
+import type { NextRequest } from 'next/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { IngestHttpError } from '@/lib/agent-tools/server-adapter'
+
+const state = vi.hoisted(() => ({
+  trusted: true,
+  calls: [] as Array<{ path: string; method?: string; body?: unknown }>,
+  answer: { status: 200, data: {} as unknown } as { status: number; data: unknown } | Error,
+}))
+
+vi.mock('@/lib/agent-tools/server-adapter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/agent-tools/server-adapter')>()),
+  requireSourceScopedSession: vi.fn(async () => {}),
+  requestIngest: vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
+    state.calls.push({ path, method: options?.method, body: options?.body })
+    if (state.answer instanceof Error) throw state.answer
+    return state.answer
+  }),
+}))
+vi.mock('@/lib/agent-tools/terminal-server', () => ({
+  isTrustedControlRequest: () => state.trusted,
+  controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
+}))
+
+import { continueOptions, continueSession } from './agent-control-proxy'
+
+const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
+const post = (body: unknown) =>
+  new Request('http://127.0.0.1:3030/x', { method: 'POST', body: JSON.stringify(body) }) as unknown as NextRequest
+const get = () => new Request('http://127.0.0.1:3030/x') as unknown as NextRequest
+
+afterEach(() => {
+  state.trusted = true
+  state.calls = []
+  state.answer = { status: 200, data: {} }
+})
+
+describe('continueOptions', () => {
+  it('asks ingest and passes its answer through', async () => {
+    state.answer = { status: 200, data: { cwd: '/w/app', resumable: true } }
+    const res = await continueOptions(get(), 'claude-code', ID)
+    expect(await res.json()).toEqual({ cwd: '/w/app', resumable: true })
+    expect(state.calls).toEqual([{ path: `/api/v1/sessions/${ID}/continue`, method: 'GET', body: undefined }])
+  })
+
+  it('passes on the status and reason of a refusal', async () => {
+    state.answer = new IngestHttpError(409, 'The session folder no longer exists: /w/old')
+    const res = await continueOptions(get(), 'claude-code', ID)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'The session folder no longer exists: /w/old' })
+  })
+
+  it('refuses an untrusted request, a bad tool and a bad id without asking ingest', async () => {
+    state.trusted = false
+    expect((await continueOptions(get(), 'claude-code', ID)).status).toBe(403)
+    state.trusted = true
+    expect((await continueOptions(get(), 'nope', ID)).status).toBe(400)
+    expect((await continueOptions(get(), 'claude-code', 'a b')).status).toBe(400)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('continueSession', () => {
+  it('forwards only the mode and the size', async () => {
+    state.answer = { status: 201, data: { name: 'claude-app-ab12' } }
+    const res = await continueSession(post({ mode: 'resume', cols: 100, rows: 30, cwd: '/etc', profile: 'org' }), 'claude-code', ID)
+    expect(res.status).toBe(201)
+    expect(await res.json()).toEqual({ name: 'claude-app-ab12' })
+    expect(state.calls).toEqual([
+      { path: `/api/v1/sessions/${ID}/continue`, method: 'POST', body: { mode: 'resume', cols: 100, rows: 30 } },
+    ])
+  })
+
+  it('refuses a missing or unknown mode without asking ingest', async () => {
+    expect((await continueSession(post({ mode: 'fork' }), 'claude-code', ID)).status).toBe(400)
+    expect((await continueSession(post(null), 'claude-code', ID)).status).toBe(400)
+    expect(state.calls).toEqual([])
+  })
+})

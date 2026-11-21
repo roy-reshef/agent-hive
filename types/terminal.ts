@@ -1,0 +1,122 @@
+/**
+ * Terminal control contract between ingest, the BFF and the browser.
+ *
+ * WHAT: whether a session has a terminal the dashboard can attach to, and the
+ * messages the browser sends to an open terminal.
+ */
+
+/** Header that carries the control token from the dashboard server to ingest. */
+export const CONTROL_TOKEN_HEADER = 'x-agenthive-token'
+
+/** Why a session has no terminal. */
+export type TerminalUnavailableReason =
+  /** The dashboard runs without terminal control (`pnpm dev`). */
+  | 'disabled'
+  /** The session does not run in the agenthive tmux server (or has ended). */
+  | 'not_in_tmux'
+  /** Its claude still runs in agenthive tmux, as another session now (after /clear or /resume). */
+  | 'moved'
+
+/** GET .../sessions/:id/terminal */
+export type TerminalAvailability =
+  | { available: true }
+  | { available: false; reason: Exclude<TerminalUnavailableReason, 'moved'> }
+  /** movedTo: the session id that the claude runs now */
+  | { available: false; reason: 'moved'; movedTo: string }
+
+/** POST .../terminal/:terminalId body: keys to type, or a new size. */
+export type TerminalMessage =
+  | { type: 'input'; data: string }
+  | { type: 'resize'; cols: number; rows: number }
+
+/** Smallest and largest terminal size, in cells, that ingest accepts. */
+export const TERMINAL_MIN_CELLS = 2
+export const TERMINAL_MAX_CELLS = 500
+
+/** Most characters one input message may carry (a large paste is split). */
+export const TERMINAL_MAX_INPUT_CHARS = 64 * 1024
+
+/** tmux session name of a claude started by `agenthive claude` or the dashboard: claude-<folder>-<4 hex>. */
+export const AGENT_NAME_REGEX = /^claude-[A-Za-z0-9_-]{1,120}$/
+
+/** POST /agents: start a new claude in the agenthive tmux server. */
+export interface NewAgentRequest {
+  /** A served profile name */
+  profile: string
+  /** Its working directory; a leading ~ is allowed */
+  cwd: string
+  /** The first pane size, in cells */
+  cols?: number
+  rows?: number
+}
+
+/** How the dashboard continues a session that has no claude in agenthive tmux. */
+export type ContinueMode = 'resume' | 'new'
+
+/** GET .../sessions/:id/continue: where a new claude would run, and whether it can resume. */
+export interface ContinueOptions {
+  /** The folder of the new claude: the session's start folder, else its last folder */
+  cwd: string
+  /** True when `claude --resume` can continue the conversation */
+  resumable: boolean
+  /** Why it cannot resume (a sentence); only when resumable is false */
+  reason?: string
+}
+
+/** POST .../sessions/:id/continue body. The answer is NewAgentResponse. */
+export interface ContinueRequest {
+  mode: ContinueMode
+  /** The first pane size, in cells */
+  cols?: number
+  rows?: number
+}
+
+/** The answer to POST /agents. */
+export interface NewAgentResponse {
+  /** The tmux session name */
+  name: string
+}
+
+/** GET /dirs?path=: the subfolders of one folder, for the New agent folder browser. */
+export interface DirListing {
+  /** The listed folder, absolute */
+  dir: string
+  /** Its parent; null at the root */
+  parent: string | null
+  /** The home folder, so the dialog can show paths with ~ */
+  home: string
+  /** Subfolder names, sorted; no files and no hidden (dot) folders */
+  dirs: string[]
+  /** True when the folder has more subfolders than `dirs` holds */
+  truncated: boolean
+}
+
+/** GET /agents/:name: a new claude, and its session once claude reports it. */
+export interface NewAgentStatus {
+  /** The tmux session still runs */
+  running: boolean
+  /** The session id from the SessionStart hook; null before it ran */
+  sessionId: string | null
+  /** The session is in the DB (after the first prompt), so its session page works */
+  ready: boolean
+}
+
+/** The answer to POST /sessions/:id/end. */
+export interface EndSessionResponse {
+  ended: true
+  /** claude did not exit after /exit and its tmux session was killed */
+  forced: boolean
+}
+
+/** A job key (BackgroundJob.key): a tool call id, or "loop". */
+export const JOB_KEY_REGEX = /^[A-Za-z0-9_-]{1,128}$/
+
+/** The body of POST /sessions/:id/jobs/cancel. */
+export interface CancelJobRequest {
+  key: string
+}
+
+/** The answer to POST /sessions/:id/jobs/cancel: the stop request is typed into the session. */
+export interface CancelJobResponse {
+  sent: true
+}

@@ -1,0 +1,351 @@
+/**
+ * Ingest Service Main Entry Point
+ *
+ * Starts HTTP API server with the health endpoint and the API routes,
+ * initializes SQLite database, manages graceful shutdown.
+ */
+
+import * as path from 'path';
+import { serve } from '@hono/node-server';
+import { Hono } from 'hono';
+import { loadConfig, DEBOUNCE_MS, RESYNC_INTERVAL_MS, STARTUP_SYNC_LIMIT, SYNC_HISTORY_LIMIT } from './config/index.js';
+import { openDatabase, initSchema, closeDatabase, getDatabase } from './db/index.js';
+import { deleteSessionsOutsideRetention, reclaimFreeSpace, retentionCutoffIso } from './db/retention.js';
+import { sessionsRoutes } from './api/sessions.js';
+import { profilesRoutes } from './api/profiles.js';
+import { planUsageRoutes } from './api/plan-usage.js';
+import { liveAgentsRoutes } from './api/live-agents.js';
+import { turnsRoutes } from './api/turns.js';
+import { overviewRoutes } from './api/overview.js';
+import { notesRoutes } from './api/notes.js';
+import { eventsRoutes } from './api/routes/events.js';
+import { createTerminalRoutes, defaultTerminalDeps } from './api/terminal.js';
+import packageJson from '../package.json';
+import { createWatcher } from './src/watcher.js';
+import { createSyncScheduler } from './src/sync-scheduler.js';
+import { sseManager } from './src/sse.js';
+import { logger } from './logger.js';
+import { PROVIDERS } from './providers/index.js';
+import type { ServiceContext, HealthStatus, StartupSyncState } from './types.js';
+import { TRACE_SOURCES } from '../types/trace.js';
+import { syncPaths, syncSource, type SyncSourceType } from './sync/index.js';
+
+// ============================================================================
+// Module State
+// ============================================================================
+
+export const app = new Hono();
+let context: ServiceContext | null = null;
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+
+const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Delete the session groups with no activity in the retention period.
+ *
+ * WHY an SSE event: the frontend refetches its lists on session_removed, so a
+ * daily run does not leave deleted sessions on screen.
+ *
+ * @param retentionDays - Days of activity to keep
+ * @param reason        - For the log line
+ */
+function applyRetention(retentionDays: number, reason: 'startup' | 'daily'): void {
+  try {
+    const cutoff = retentionCutoffIso(retentionDays);
+    const deleted = deleteSessionsOutsideRetention(getDatabase(), cutoff);
+    if (deleted > 0) {
+      logger.info(`[retention] ${reason}: deleted ${deleted} sessions with no activity since ${cutoff}`);
+      sseManager.emit('session_removed', { count: deleted });
+    }
+  } catch (err) {
+    logger.error(`[retention] ${reason} run failed:`, err);
+  }
+}
+
+/**
+ * Get the active service context (lazy accessor for routes)
+ */
+export function getServiceContext(): ServiceContext | null {
+  return context;
+}
+
+// ============================================================================
+// API Routes
+// ============================================================================
+
+/**
+ * GET /health - Health check endpoint
+ */
+app.get('/health', (c) => {
+  const health: HealthStatus = {
+    status: context ? 'ok' : 'error',
+    ready: Boolean(context?.syncState.startupComplete),
+    version: packageJson.version,
+    uptime: process.uptime(),
+    database: context?.db ? 'connected' : 'disconnected',
+    sync: context?.syncState
+      ? { ...context.syncState, scheduler: context.syncScheduler?.getStatus() ?? null }
+      : null,
+  };
+
+  return c.json(health);
+});
+
+app.route('/', sessionsRoutes);
+app.route('/', profilesRoutes);
+app.route('/', planUsageRoutes);
+app.route('/', liveAgentsRoutes);
+app.route('/', turnsRoutes);
+app.route('/', overviewRoutes);
+app.route('/', notesRoutes);
+
+// Mount SSE event routes (global + per-session streams)
+app.route('/', eventsRoutes);
+
+// Mount terminal control routes (off without a control token)
+app.route('/', createTerminalRoutes(defaultTerminalDeps()));
+
+// ============================================================================
+// Error Handling
+// ============================================================================
+
+/**
+ * Global error handler: answers a generic error, so no internals (message,
+ * stack) leave ingest. The log keeps the details.
+ */
+app.onError((err, c) => {
+  logger.error('[api] Unhandled error:', err);
+  return c.json({
+    error: 'Internal server error',
+  }, 500);
+});
+
+// ============================================================================
+// Service Lifecycle
+// ============================================================================
+
+/**
+ * Start ingest service
+ */
+export async function start(): Promise<void> {
+  try {
+    // Load configuration
+    const config = loadConfig();
+
+    // Open database
+    logger.info(`Opening database: ${config.dbPath}`);
+    const db = openDatabase({ path: config.dbPath });
+
+    // Initialize schema
+    logger.info('Initializing database schema...');
+    initSchema();
+
+    // Retention, then VACUUM when enough is free. Both run before the server
+    // listens: VACUUM blocks the DB while it rewrites the file.
+    applyRetention(config.retentionDays, 'startup');
+    const reclaim = reclaimFreeSpace(db);
+    if (reclaim.vacuumed) {
+      const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+      logger.info(`[retention] VACUUM: ${mb(reclaim.bytesBefore)} MB -> ${mb(reclaim.bytesAfter)} MB`);
+    }
+    retentionTimer = setInterval(() => applyRetention(config.retentionDays, 'daily'), RETENTION_INTERVAL_MS);
+    retentionTimer.unref?.();
+
+    const syncState: StartupSyncState = {
+      phase: 'starting',
+      startupComplete: false,
+      foregroundLimit: STARTUP_SYNC_LIMIT,
+      currentSource: null,
+      lastSyncAt: null,
+      lastError: null,
+    };
+
+    // Start HTTP server before filesystem discovery and initial indexing. Health
+    // reports ready=false until the bounded warmup sync completes, but TCP is
+    // available immediately so Next.js startup does not wait for old sessions.
+    const server = serve({
+      fetch: app.fetch,
+      port: config.port,
+      hostname: config.host,
+    });
+
+    const syncScheduler = createSyncScheduler(
+      { syncSource, syncPaths },
+      { historyLimit: SYNC_HISTORY_LIMIT }
+    );
+
+    // Store context before background initialization so routes/health can answer.
+    context = { config, db, server, sseManager, watcher: null, syncScheduler, syncState };
+
+    logger.info(`Ingest service listening on port ${config.port}`);
+    logger.debug(`Health check: http://${config.host}:${config.port}/health`);
+
+    void initializeSourcesAndSync();
+  } catch (err) {
+    logger.error('Failed to start ingest service:', err);
+    throw err;
+  }
+}
+
+async function initializeSourcesAndSync(): Promise<void> {
+  const active = context;
+  if (!active) return;
+
+  try {
+    active.syncState.phase = 'discovering';
+
+    // The watcher watches each configured root recursively, so it also sees
+    // folders made after startup. Sync discovers the session folders itself.
+    const sourceDirs = new Map<SyncSourceType, string[]>(
+      TRACE_SOURCES.map((sourceType) => [sourceType, active.config.toolDirs.get(sourceType) ?? []])
+    );
+
+    // Create watcher before warmup so routes can report it, but start it only
+    // after foreground warmup. This prevents startup warmup and file events
+    // from overlapping before the scheduler is ready to coalesce work.
+    const watcher = createWatcher({
+      sourceDirs,
+      debounceMs: DEBOUNCE_MS,
+      resyncIntervalMs: RESYNC_INTERVAL_MS,
+      isSessionFile: (sourceType, filePath) => PROVIDERS[sourceType].isSessionFile(path.basename(filePath)),
+      onPathsChanged: async (sourceType, paths) => {
+        try {
+          await active.syncScheduler?.enqueuePaths(sourceType, paths, 'watcher');
+        } catch (err) {
+          logger.error(`[watcher] Path sync failed for ${sourceType}:`, err);
+        }
+      },
+      onFullResync: async (sourceType) => {
+        try {
+          await active.syncScheduler?.enqueueFullSource(sourceType, 'periodic');
+        } catch (err) {
+          logger.error(`[watcher] Periodic sync failed for ${sourceType}:`, err);
+        }
+      },
+    });
+    if (context) {
+      context.watcher = watcher;
+    }
+
+    // Bounded startup warmup: parse a small latest-first slice before reporting
+    // ready=true. Full historical indexing continues in the background below.
+    const sourceTypes: SyncSourceType[] = [...TRACE_SOURCES];
+
+    active.syncState.phase = 'warming';
+    logger.info(`Running startup warmup sync: latest ${STARTUP_SYNC_LIMIT} files per source...`);
+
+    for (const sourceType of sourceTypes) {
+      active.syncState.currentSource = sourceType;
+      try {
+        const result = await active.syncScheduler!.enqueueFullSource(sourceType, 'startup-warmup', {
+          limit: STARTUP_SYNC_LIMIT,
+          sortByMtimeDesc: true,
+        });
+        active.syncState.lastSyncAt = new Date().toISOString();
+        logger.debug(`Warmup sync ${sourceType}: +${result.sessionsInserted} new, ~${result.sessionsUpdated} updated`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        active.syncState.lastError = message;
+        logger.error(`Warmup sync failed for ${sourceType}:`, err);
+      }
+    }
+
+    active.syncState.startupComplete = true;
+    active.syncState.currentSource = null;
+
+    logger.info('Starting file watcher...');
+    await watcher.start();
+
+    active.syncState.phase = 'indexing';
+    logger.info('Running background full sync for all sources...');
+    for (const sourceType of sourceTypes) {
+      active.syncState.currentSource = sourceType;
+      try {
+        const result = await active.syncScheduler!.enqueueFullSource(sourceType, 'background');
+        active.syncState.lastSyncAt = new Date().toISOString();
+        logger.debug(`Background sync ${sourceType}: +${result.sessionsInserted} new, ~${result.sessionsUpdated} updated`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        active.syncState.lastError = message;
+        logger.error(`Background sync failed for ${sourceType}:`, err);
+      }
+    }
+
+    active.syncState.phase = 'idle';
+    active.syncState.currentSource = null;
+  } catch (err) {
+    const activeContext = context;
+    if (activeContext) {
+      activeContext.syncState.phase = 'error';
+      activeContext.syncState.startupComplete = true;
+      activeContext.syncState.currentSource = null;
+      activeContext.syncState.lastError = err instanceof Error ? err.message : String(err);
+    }
+    logger.error('Failed to initialize sources and sync:', err);
+  }
+}
+
+/**
+ * Stop ingest service
+ */
+export async function stop(): Promise<void> {
+  try {
+    if (retentionTimer) {
+      clearInterval(retentionTimer);
+      retentionTimer = null;
+    }
+
+    if (context?.watcher) {
+      logger.info('Stopping file watcher...');
+      await context.watcher.stop();
+    }
+
+    if (context?.server) {
+      logger.info('Stopping HTTP server...');
+      context.server.close();
+      context.server = null;
+    }
+
+    closeDatabase();
+    context = null;
+
+    logger.info('Ingest service stopped');
+  } catch (err) {
+    logger.error('Error during shutdown:', err);
+    throw err;
+  }
+}
+
+// ============================================================================
+// CLI Entry Point
+// ============================================================================
+
+if (require.main === module) {
+  start().catch((err) => {
+    logger.error('Failed to start ingest service:', err);
+    process.exit(1);
+  });
+
+  // Graceful shutdown handlers
+  process.on('SIGINT', async () => {
+    logger.info('Received SIGINT, shutting down gracefully...');
+    try {
+      await stop();
+      process.exit(0);
+    } catch (err) {
+      logger.error('Error during shutdown:', err);
+      process.exit(1);
+    }
+  });
+
+  process.on('SIGTERM', async () => {
+    logger.info('Received SIGTERM, shutting down gracefully...');
+    try {
+      await stop();
+      process.exit(0);
+    } catch (err) {
+      logger.error('Error during shutdown:', err);
+      process.exit(1);
+    }
+  });
+}

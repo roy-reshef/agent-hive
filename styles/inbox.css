@@ -1,0 +1,161 @@
+/* Inbox page (components/inbox/inbox-page.tsx).
+   WHAT: the title with the counts, then one card with a row per agent that needs
+   you: initials, name, what it needs, project and profile, and the wait time.
+   WHY the page scrolls by itself: the shell content area does not scroll. */
+.inbox-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 24px;
+}
+
+/* WHY a max width: on a wide screen the wait time sat far from the name, and a row was hard to read. */
+.inbox-root > * {
+  width: 100%;
+  max-width: 1100px;
+}
+
+.inbox-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.inbox-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.inbox-subline {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-list {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+/* One agent: a link over the whole row.
+   WHY a grid: the columns line up from row to row, so the wait times read as one column. */
+.inbox-row {
+  display: grid;
+  grid-template-columns: 28px minmax(120px, 1.2fr) minmax(160px, 1.6fr) minmax(120px, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--foreground);
+  border-radius: var(--r-inner);
+  transition: background-color 150ms;
+}
+
+@media (hover: hover) {
+  .inbox-row:hover {
+    background-color: var(--surface-soft);
+  }
+}
+
+.inbox-list > li + li .inbox-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* The agent's initials in the red ring of the sidebar icon: it needs you. */
+.inbox-initials {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  font-weight: 650;
+  border: 2px solid var(--agent-needs-you);
+  border-radius: 50%;
+}
+
+.inbox-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-reason {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inbox-tool {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-where {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-wait {
+  font-size: 13px;
+  text-align: right;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A wait of 5 min or more: the time takes the warning color. */
+.inbox-row.is-late .inbox-wait {
+  font-weight: 600;
+  color: var(--status-warning);
+}
+
+/* Narrow window: name and wait on the first line, the rest below. */
+@media (max-width: 720px) {
+  .inbox-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+
+  .inbox-reason,
+  .inbox-where {
+    grid-column: 2 / -1;
+  }
+
+  .inbox-wait {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
+.inbox-empty {
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.inbox-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.inbox-empty-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}

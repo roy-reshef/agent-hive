@@ -1,0 +1,79 @@
+# AgentHive
+
+## Goal
+
+Help one user run many agents and tasks at the same time. AgentHive shows all of them in one place and gives the user the tools to act on them, to reduce cognitive load and context switching.
+
+Check every feature and design choice against this goal: does it reduce what the user must remember, check or switch to?
+
+## Scope
+
+A local dashboard for Claude Code sessions (`~/.claude*/projects/**/*.jsonl`): live view, replay, cost and terminal control. Claude Code is the only provider. README.md describes the features and the `agenthive` and `make` commands.
+
+## Commands
+
+Use pnpm through corepack, not npm or yarn.
+
+```bash
+corepack pnpm dev                    # ingest :8077 + Next.js :3029, both on 127.0.0.1
+corepack pnpm typecheck              # frontend
+corepack pnpm typecheck:ingest       # ingest service
+corepack pnpm test:run               # vitest
+corepack pnpm lint
+bash scripts/test_agenthive_cli.sh   # agenthive command, hook and pane script tests
+bash scripts/test_install.sh         # installer tests
+bash scripts/test_makefile.sh        # Makefile tests
+make check                           # lint, typecheck and all tests
+```
+
+## Architecture
+
+```text
+browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> ingest (Hono, ingest/) -> SQLite
+                                                                               ^
+                                      chokidar watcher + JSONL parser (ingest/providers/claude-code/parser.ts)
+```
+
+| Path | What it holds |
+| --- | --- |
+| `app/(tool-shell)/[tool]/` | The pages. The URL has no route group: `/claude-code/inbox` is the home page. |
+| `components/<page>/`, `components/shell/` | The UI of each page, and the header, nav and bottom panel of every page. |
+| `lib/agent-tools/` | The tool registry (UI definition) and `createSourceAdapter()` for the BFF routes. |
+| `lib/hive/`, `lib/notifications/`, `lib/settings/` | The attention rule (which agent needs you), desktop notifications, the settings sections. |
+| `ingest/sync/`, `ingest/turns/` | Discovery, skip cache and incremental cursors; turn assembly. |
+| `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
+| `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
+| `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
+| `types/trace.ts` | `TRACE_SOURCES`, the one list of provider ids. |
+| `scripts/` | The `agenthive` command, its tmux hook and pane scripts, the installer, and their bash tests. The Makefile only calls them. |
+
+## Add a provider
+
+1. Add the id to `TRACE_SOURCES` in `types/trace.ts`. The compiler then lists each `Record` that needs an entry.
+2. Implement `IngestProvider` (`ingest/providers/types.ts`) in `ingest/providers/<id>/index.ts`, and add it to `PROVIDERS`.
+3. Add the UI definition in `lib/agent-tools/<id>/definition.ts`, and add it to `AGENT_TOOL_DEFINITIONS`.
+4. Add fixture files to `CONTRACT_FIXTURES` in `ingest/providers/provider-contract.test.ts`. The suite checks that the append parser gives the same rows as the full parser.
+
+## Rules
+
+### Security
+
+- The frontend never calls ingest. All requests go through the BFF routes.
+- Terminal routes type into running agents. Keep the BFF check (`isTrustedControlRequest`) and the ingest token check on each new terminal route.
+
+### Frontend
+
+- Next.js is version 16, with breaking changes from older versions. Before you write Next.js code, read the guide in `node_modules/next/dist/docs/`, and follow its deprecation notices. `agentRules: false` in `next.config.ts` stops `next dev` from writing an `AGENTS.md`.
+- Styles are plain CSS in `styles/` (no Tailwind): `tokens.css` (colors for light and dark, fonts, text sizes, radius), `base.css` (reset), `components.css` (shared), `shell.css`, and one file for each page. Components use semantic class names (`<component>-<part>`).
+- No inline styles. The only exception: CSS custom properties for values from data (`style={{ '--c': color }}`).
+- A clickable row that holds its own buttons (copy, delete) is a `<div role="button">`, not a `<button>`. A button inside a button breaks React hydration.
+
+### Database
+
+- The DB is an index of the session files, plus the user's notes (`session_notes`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
+- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables, runs `schema.sql`, puts the notes back and indexes the session files again.
+- Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
+
+### Language
+
+- Write code, comments, docs and commit messages in English.

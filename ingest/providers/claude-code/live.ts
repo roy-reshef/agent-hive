@@ -1,0 +1,453 @@
+/**
+ * Claude Code Live Signals
+ *
+ * WHAT: the Claude Code rules behind the Hive and the Jobs tab: which input
+ * field summarizes a tool, when a transcript shows an exited process, the
+ * context window of a model, the approval and question dialogs on a pane screen, the
+ * skills a session loaded, and its background jobs, crons and /loop wake-up.
+ *
+ * WHY here: every rule keys on Claude Code tool names, record types or UI
+ * text. The live-agents API reaches them only through IngestProvider.live.
+ *
+ * @module ingest/providers/claude-code/live
+ */
+
+import type Database from 'better-sqlite3';
+import type { BackgroundJob } from '@/types/hive';
+import type { BackgroundWork, LiveSignals } from '../types';
+import { mcpServerName, toolFamily, toolInputSummary } from './tools';
+
+/** Content prefix of the system message the parser writes for a compaction. */
+const COMPACTION_PREFIX = 'Context compacted';
+/** Content prefix of the system message for an interrupted request. */
+const INTERRUPTED_PREFIX = '[Request interrupted';
+
+/** The input field that best tells what a tool does, for the summary. */
+export const INPUT_HINT_SQL = `CASE WHEN json_valid(tc.input_json) THEN COALESCE(
+  json_extract(tc.input_json, '$.command'),
+  json_extract(tc.input_json, '$.file_path'),
+  json_extract(tc.input_json, '$.notebook_path'),
+  json_extract(tc.input_json, '$.path'),
+  json_extract(tc.input_json, '$.pattern'),
+  json_extract(tc.input_json, '$.url'),
+  json_extract(tc.input_json, '$.query'),
+  json_extract(tc.input_json, '$.skill'),
+  json_extract(tc.input_json, '$.description')
+) END`;
+
+/** The "No" option of claude's tool permission dialog or plan approval dialog. */
+const APPROVAL_OPTION = /^[\s│|]*(?:[❯›>]\s*)?\d+\.\s+(?:(?:No|Deny), and tell Claude what to do differently|No, keep planning)/m;
+/** How many lines at the bottom of the screen hold the dialog options. */
+const APPROVAL_LINES = 15;
+
+/**
+ * True when a claude pane shows a dialog that waits for your approval: a
+ * tool permission or a plan.
+ *
+ * WHAT: the bottom lines of the screen hold the dialog's "No" option.
+ * WHY the screen: the transcript shows only a tool call that has not run.
+ * It does not say that claude asks you before it runs it.
+ * WHY only the bottom lines: the dialog takes the place of the prompt at the
+ * bottom; text above it can quote the same words.
+ * [likely] stable: this is claude's UI text, not an API. When it changes, the
+ * agent shows as working again, as before.
+ *
+ * @param screen - The pane's screen text (tmux capture-pane)
+ */
+export function showsApprovalDialog(screen: string): boolean {
+  const lines = screen.replace(/\s+$/, '').split('\n');
+  return APPROVAL_OPTION.test(lines.slice(-APPROVAL_LINES).join('\n'));
+}
+
+/**
+ * The options claude adds under the choices of every AskUserQuestion dialog:
+ * "Type something." and "Chat about this".
+ */
+const QUESTION_OPTION = /^[\s│|]*(?:[❯›>]\s*)?\d+\.\s+(?:Type something\.|Chat about this)\s*$/m;
+/** How many lines at the bottom of the screen hold a question dialog: up to 4 choices of 2 lines, the added options and the footer. */
+const QUESTION_LINES = 20;
+
+/**
+ * True when a claude pane shows a question (AskUserQuestion) that waits for
+ * your answer.
+ *
+ * WHAT: the bottom lines of the screen hold one of the options claude adds
+ * under the choices.
+ * WHY the screen: claude writes the question to the transcript only after
+ * you answer, so the transcript shows the agent as thinking while it waits.
+ * [likely] stable: this is claude's UI text, not an API. When it changes, a
+ * question shows as thinking again, as before.
+ *
+ * @param screen - The pane's screen text (tmux capture-pane)
+ */
+export function showsQuestionDialog(screen: string): boolean {
+  const lines = screen.replace(/\s+$/, '').split('\n');
+  return QUESTION_OPTION.test(lines.slice(-QUESTION_LINES).join('\n'));
+}
+
+/** Record types a running claude writes. cost-state is the one it writes as it exits. */
+const ACTIVITY_TYPES = new Set(['user', 'assistant', 'system', 'progress', 'attachment', 'cost-state']);
+
+/**
+ * True when the claude process of a transcript has exited.
+ *
+ * WHAT: the last activity record is cost-state. claude writes it when the
+ * process exits; a resume writes new records after it. Metadata records
+ * (file-history-snapshot, queue-operation, ...) can follow it and do not count.
+ * WHY: the exit record changes the file time, so the time rule kept a closed
+ * session on the Hive for 10 more minutes.
+ *
+ * @param tailLines - The last lines of the transcript, oldest first; the first can be cut
+ */
+export function exitedFromTail(tailLines: readonly string[]): boolean {
+  for (let i = tailLines.length - 1; i >= 0; i--) {
+    let type: unknown;
+    try {
+      type = (JSON.parse(tailLines[i]) as { type?: unknown }).type;
+    } catch {
+      continue;
+    }
+    if (typeof type === 'string' && ACTIVITY_TYPES.has(type)) return type === 'cost-state';
+  }
+  return false;
+}
+
+/** Standard and extended context windows of Claude models. */
+export const CONTEXT_WINDOW_STANDARD = 200_000;
+export const CONTEXT_WINDOW_EXTENDED = 1_000_000;
+
+/**
+ * The context window a session runs with.
+ *
+ * WHY a guess: the transcript does not store the window. A model id with
+ * "[1m]", or a context larger than 200k at any reply, means the extended
+ * window; else the standard one. [likely] right for current Claude models.
+ *
+ * @param model          - Model id of the last reply
+ * @param maxContextSeen - Largest context size over the session's replies
+ */
+export function contextWindowFor(model: string | undefined, maxContextSeen: number): number {
+  if (model?.includes('[1m]') || maxContextSeen > CONTEXT_WINDOW_STANDARD) return CONTEXT_WINDOW_EXTENDED;
+  return CONTEXT_WINDOW_STANDARD;
+}
+
+/** A background job call: a Bash or Agent call run in the background, or a Monitor. */
+export interface BackgroundCall {
+  /** The tool call id (toolu_...): the job's key */
+  toolId: string;
+  name: string;
+  input: Record<string, unknown>;
+  /** When it was called (ISO), null when unknown */
+  at: string | null;
+  /** Its result texts, oldest first: the start reply, then the task notifications */
+  results: string[];
+}
+
+/** The task id in a start reply: "with ID: x" (Bash), "(task x," (Monitor). */
+const TASK_ID = /(?:with ID: |\(task )([A-Za-z0-9_-]+)/;
+/** The agent id in the start reply of an Agent that runs in the background. */
+const AGENT_ID = /agentId: ([A-Za-z0-9_-]+)/;
+/** The job id in a CronCreate reply: "Scheduled one-shot task 4ec6ea4e (...)". */
+const CRON_ID = /^Scheduled\b.*?\b(?:task|job) ([A-Za-z0-9_-]+)/;
+const STATUS = /<status>([^<]*)<\/status>/i;
+
+/** Recurring crons expire this long after CronCreate (the CronCreate tool says 7 days). */
+export const CRON_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+/** The longest label a job carries; the tab cuts it with an ellipsis anyway. */
+const LABEL_MAX = 200;
+
+/**
+ * True when a task notification ends its job.
+ *
+ * WHY Monitor differs: a Monitor sends a notification on each event while it
+ * runs. Its end has a status. [guessing] event notices carry no status or
+ * "running"; the one sample of an end says "completed".
+ */
+function endsJob(call: BackgroundCall, text: string): boolean {
+  if (!text.includes('<task-notification>')) return false;
+  const status = text.match(STATUS)?.[1]?.trim().toLowerCase();
+  if (status) return status !== 'running';
+  return call.name !== 'Monitor';
+}
+
+/** The first input field that is a non-empty string, cut to LABEL_MAX. */
+function labelOf(input: Record<string, unknown>, ...fields: string[]): string {
+  const value = fields.map((field) => input[field]).find((v): v is string => typeof v === 'string' && v.trim() !== '');
+  return (value ?? '').trim().slice(0, LABEL_MAX);
+}
+
+/**
+ * When a one-shot cron fires, or null when its expression does not pin the time.
+ *
+ * WHAT: the next match of "minute hour day month" after the call, in local
+ * time (claude reads cron in the user's time zone; ingest runs on the same host).
+ * WHY only pinned times: the CronCreate tool tells the model to pin these four
+ * fields for a one-shot. Any other expression needs a full cron parser, and the
+ * job then stays until CronDelete, the 7-day expiry or the session end.
+ *
+ * @param cron     - The 5-field cron expression
+ * @param calledMs - When CronCreate ran
+ */
+export function oneShotFireMs(cron: string, calledMs: number): number | null {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5 || !fields.slice(0, 4).every((field) => /^\d+$/.test(field))) return null;
+  const [minute, hour, day, month] = fields.slice(0, 4).map(Number);
+  const year = new Date(calledMs).getFullYear();
+  const fire = new Date(year, month - 1, day, hour, minute).getTime();
+  return fire > calledMs ? fire : new Date(year + 1, month - 1, day, hour, minute).getTime();
+}
+
+/**
+ * The job a call started, without its end rules; null for a call that is no job.
+ *
+ * WHY Agent checks its reply: an Agent runs in the background with
+ * run_in_background, and also by itself (the reply says "Async agent
+ * launched"). In the transcripts 23 of 80 background agents had no flag.
+ * WHY a CronCreate without an id is no job: it failed and scheduled nothing.
+ */
+function jobOf(call: BackgroundCall): BackgroundJob | null {
+  const reply = call.results[0] ?? '';
+  const base = { key: call.toolId, startedAt: call.at };
+  if (call.name === 'Bash' || call.name === 'Monitor') {
+    const taskId = reply.match(TASK_ID)?.[1];
+    const kind = call.name === 'Bash' ? 'bash' as const : 'monitor' as const;
+    return { ...base, kind, ...(taskId ? { taskId } : {}), label: labelOf(call.input, 'description', 'command') };
+  }
+  if (call.name === 'Agent') {
+    if (call.input.run_in_background !== true && !reply.includes('Async agent launched')) return null;
+    const taskId = reply.match(AGENT_ID)?.[1];
+    return { ...base, kind: 'agent', ...(taskId ? { taskId } : {}), label: labelOf(call.input, 'description', 'name') };
+  }
+  if (call.name === 'CronCreate') {
+    const taskId = reply.match(CRON_ID)?.[1];
+    if (!taskId) return null;
+    const schedule = typeof call.input.cron === 'string' ? call.input.cron : '';
+    const recurring = call.input.recurring !== false;
+    const fireMs = !recurring && call.at ? oneShotFireMs(schedule, Date.parse(call.at)) : null;
+    return {
+      ...base, kind: 'cron', taskId, label: labelOf(call.input, 'prompt'), schedule, recurring,
+      ...(fireMs !== null ? { nextRunAt: new Date(fireMs).toISOString() } : {}),
+    };
+  }
+  return null;
+}
+
+/**
+ * The background jobs and crons of a session that still run.
+ *
+ * Rules: a job ends with a task notification that ends it (see endsJob), with
+ * a TaskStop of its task id (TaskStop writes no notification), or, for a
+ * Monitor that is not persistent, at its timeout_ms. A cron ends with a
+ * CronDelete of its id; a recurring one CRON_EXPIRY_MS after CronCreate; a
+ * one-shot one after it fires (nextRunAt plus WAKE_GRACE_MS). A job called
+ * before the claude process started died with an earlier process (claude --resume).
+ *
+ * WHY TaskStop: in the transcripts, 18 of 25 jobs with no end notification
+ * were stopped with TaskStop, so without that rule they would stay forever.
+ *
+ * @param calls          - The session's Bash, Monitor, Agent and CronCreate calls
+ * @param stoppedTaskIds - Task ids of its TaskStop calls
+ * @param deletedCronIds - Job ids of its CronDelete calls
+ * @param nowMs          - Current time
+ * @param processStartMs - When its claude process started (pane start), if known
+ * @returns The jobs, in call order
+ */
+export function listRunningJobs(
+  calls: readonly BackgroundCall[],
+  stoppedTaskIds: ReadonlySet<string>,
+  deletedCronIds: ReadonlySet<string>,
+  nowMs: number,
+  processStartMs?: number,
+): BackgroundJob[] {
+  return calls.flatMap((call) => {
+    const job = jobOf(call);
+    if (!job) return [];
+    const startMs = call.at ? Date.parse(call.at) : NaN;
+    if (processStartMs && !(startMs >= processStartMs)) return [];
+    if (call.results.some((text) => endsJob(call, text))) return [];
+    if (job.kind === 'cron') {
+      if (deletedCronIds.has(job.taskId ?? '')) return [];
+      if (job.recurring && nowMs > startMs + CRON_EXPIRY_MS) return [];
+      if (job.nextRunAt && nowMs > Date.parse(job.nextRunAt) + WAKE_GRACE_MS) return [];
+      return [job];
+    }
+    if (job.taskId && stoppedTaskIds.has(job.taskId)) return [];
+    const timeoutMs = call.name === 'Monitor' && call.input.persistent !== true ? call.input.timeout_ms : undefined;
+    if (typeof timeoutMs === 'number' && nowMs > startMs + timeoutMs) return [];
+    return [job];
+  });
+}
+
+/**
+ * How many background jobs of a session still run: Bash, Monitor and Agent
+ * jobs of listRunningJobs; crons do not count.
+ *
+ * WHY: the sidebar shows an orange ring while a finished turn still has work
+ * going on. WHY crons do not count: a recurring cron lives up to 7 days, and
+ * the ring would then never go away.
+ *
+ * @param calls          - The session's background job calls
+ * @param stoppedTaskIds - Task ids of its TaskStop calls
+ * @param nowMs          - Current time
+ * @param processStartMs - When its claude process started (pane start), if known
+ */
+export function runningBackgroundJobs(
+  calls: readonly BackgroundCall[],
+  stoppedTaskIds: ReadonlySet<string>,
+  nowMs: number,
+  processStartMs?: number,
+): number {
+  return listRunningJobs(calls, stoppedTaskIds, new Set(), nowMs, processStartMs)
+    .filter((job) => job.kind !== 'cron').length;
+}
+
+/**
+ * The pending /loop wake-up as a job row.
+ *
+ * @param input  - Input of the newest ScheduleWakeup call
+ * @param at     - When that call was made (ISO)
+ * @param wakeAt - When it fires (pendingWakeAt)
+ */
+export function loopJob(input: Record<string, unknown>, at: string | null, wakeAt: string): BackgroundJob {
+  return { key: 'loop', kind: 'loop', label: labelOf(input, 'reason', 'prompt') || '/loop', startedAt: at, nextRunAt: wakeAt };
+}
+
+/** How late a wake-up may land before it counts as gone. */
+export const WAKE_GRACE_MS = 60_000;
+
+/**
+ * When the session's /loop wake-up fires, or null when none is pending.
+ *
+ * WHY: a /loop session ends its turn with a ScheduleWakeup call; it is not
+ * idle, it comes back by itself. The delay is clamped to 60..3600 s, as the
+ * tool does.
+ *
+ * @param input          - Input of its newest ScheduleWakeup call
+ * @param at             - When that call was made (ISO)
+ * @param nowMs          - Current time
+ * @param processStartMs - When its claude process started (pane start), if known
+ */
+export function pendingWakeAt(
+  input: Record<string, unknown>,
+  at: string | null,
+  nowMs: number,
+  processStartMs?: number,
+): string | null {
+  if (!at || input.stop === true || typeof input.delaySeconds !== 'number') return null;
+  const calledMs = Date.parse(at);
+  if (Number.isNaN(calledMs) || (processStartMs && calledMs < processStartMs)) return null;
+  const wakeMs = calledMs + Math.min(3600, Math.max(60, input.delaySeconds)) * 1000;
+  return wakeMs + WAKE_GRACE_MS > nowMs ? new Date(wakeMs).toISOString() : null;
+}
+
+/** Parse a stored input_json; {} when it is not an object. */
+function inputOf(json: string | null): Record<string, unknown> {
+  try {
+    const value: unknown = json ? JSON.parse(json) : {};
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Read the work a session has going on without you: background jobs and
+ * crons that still run, and a pending /loop wake-up. Rules: listRunningJobs,
+ * runningBackgroundJobs and pendingWakeAt.
+ *
+ * WHY every Agent call: an Agent can run in the background without the
+ * run_in_background flag; listRunningJobs reads its reply to tell.
+ *
+ * @param db             - Open DB
+ * @param sessionId      - The session
+ * @param nowMs          - Current time
+ * @param processStartMs - When its claude process started (pane start), if known
+ * @returns The count for the sidebar ring, the wake-up time, and the job list
+ *          (the wake-up as a "loop" job at the end)
+ */
+function readBackground(db: Database.Database, sessionId: string, nowMs: number, processStartMs?: number): BackgroundWork {
+  // substr: the status and the task id are at the start of each result.
+  const calls = (db.prepare(`
+    SELECT tc.tool_id, tc.name, tc.input_json, m.timestamp AS at,
+      (SELECT json_group_array(r.content) FROM (
+        SELECT substr(content, 1, 600) AS content FROM tool_result_events WHERE tool_call_id = tc.id ORDER BY id
+      ) r) AS results
+    FROM tool_calls tc
+    LEFT JOIN messages m ON m.session_id = tc.session_id AND m.ordinal = tc.message_ordinal
+    WHERE tc.session_id = ? AND json_valid(tc.input_json) AND (
+      tc.name IN ('Monitor', 'Agent', 'CronCreate')
+      OR (tc.name = 'Bash' AND json_extract(tc.input_json, '$.run_in_background') = 1)
+    )
+    ORDER BY tc.id
+  `).all(sessionId) as Array<{ tool_id: string; name: string; input_json: string; at: string | null; results: string }>)
+    .map((row): BackgroundCall => ({
+      toolId: row.tool_id,
+      name: row.name,
+      input: inputOf(row.input_json),
+      at: row.at,
+      results: JSON.parse(row.results) as string[],
+    }));
+
+  /** The values of one input field over the session's calls of one tool. */
+  const idsOf = (tool: string, field: string) => new Set((db.prepare(`
+    SELECT json_extract(input_json, '$.' || ?) AS id FROM tool_calls
+    WHERE session_id = ? AND name = ? AND json_valid(input_json)
+  `).all(field, sessionId, tool) as Array<{ id: unknown }>).map((row) => String(row.id)));
+  const stopped = idsOf('TaskStop', 'task_id');
+
+  const wake = db.prepare(`
+    SELECT tc.input_json, m.timestamp AS at FROM tool_calls tc
+    LEFT JOIN messages m ON m.session_id = tc.session_id AND m.ordinal = tc.message_ordinal
+    WHERE tc.session_id = ? AND tc.name = 'ScheduleWakeup'
+    ORDER BY tc.id DESC LIMIT 1
+  `).get(sessionId) as { input_json: string; at: string | null } | undefined;
+  const wakeInput = inputOf(wake?.input_json ?? null);
+  const wakeAt = wake ? pendingWakeAt(wakeInput, wake.at, nowMs, processStartMs) : null;
+
+  const jobs = listRunningJobs(calls, stopped, idsOf('CronDelete', 'id'), nowMs, processStartMs);
+  if (wake && wakeAt) jobs.push(loopJob(wakeInput, wake.at, wakeAt));
+
+  return {
+    backgroundJobs: runningBackgroundJobs(calls, stopped, nowMs, processStartMs),
+    wakeAt,
+    jobs,
+  };
+}
+
+/**
+ * Skills loaded since the last compaction (a compaction drops their text).
+ *
+ * @param db        - Open DB
+ * @param sessionId - The session
+ */
+function loadedSkills(db: Database.Database, sessionId: string): string[] {
+  return (db.prepare(`
+    SELECT DISTINCT json_extract(input_json, '$.skill') AS skill
+    FROM tool_calls
+    WHERE session_id = ? AND name = 'Skill' AND status != 'error' AND json_valid(input_json)
+      AND message_ordinal > (
+        SELECT COALESCE(MAX(ordinal), -1) FROM messages
+        WHERE session_id = ? AND role = 'system' AND content LIKE ? || '%'
+      )
+    ORDER BY id
+  `).all(sessionId, sessionId, COMPACTION_PREFIX) as Array<{ skill: unknown }>)
+    .map((r) => (typeof r.skill === 'string' ? r.skill : ''))
+    .filter(Boolean);
+}
+
+/** The Claude Code rules as the live-agents API calls them. */
+export const claudeLiveSignals: LiveSignals = {
+  inputHintSql: INPUT_HINT_SQL,
+  describeTool: (toolName, hint) => ({
+    family: toolFamily(toolName),
+    server: mcpServerName(toolName),
+    input: toolInputSummary(toolName, hint),
+  }),
+  systemMarkers: { compaction: COMPACTION_PREFIX, interrupted: INTERRUPTED_PREFIX },
+  exitedFromTail,
+  contextWindowFor,
+  showsApprovalDialog,
+  showsQuestionDialog,
+  loadedSkills,
+  readBackground,
+};

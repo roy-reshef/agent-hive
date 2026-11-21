@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+
+/**
+ * Sidebar agents test
+ *
+ * WHY: the icons are how you see every agent while you work in one terminal.
+ * Each must show its state and link to its terminal.
+ */
+
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { attentionText, SidebarAgents } from '@/components/shell/sidebar-agents'
+import type { LiveAgent } from '@/types/hive'
+
+const NOW = Date.parse('2026-11-15T08:10:00.000Z')
+
+const agent = (over: Partial<LiveAgent>): LiveAgent => ({
+  sessionId: 's', project: '/home/me/dev/app', name: '', profile: 'personal', turns: 1,
+  startedAt: null, updatedAt: null, state: 'thinking', stateSince: '2026-11-15T08:07:00.000Z',
+  recentTools: [], skills: [], workers: 0, workerAgents: [], lastCompactionAt: null,
+  outputTokensLastMinute: 0, backgroundJobs: 0, wakeAt: null, jobs: [], ...over,
+})
+
+const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null) =>
+  render(
+    <SidebarAgents
+      agents={agents}
+      seen={{}}
+      activeSessionId={activeSessionId}
+      sessionHref={(id) => `/claude-code/sessions/${encodeURIComponent(id)}`}
+      nowMs={NOW}
+    />,
+  )
+
+describe('SidebarAgents', () => {
+  afterEach(() => cleanup())
+
+  it('shows nothing when no agent runs in agenthive tmux', () => {
+    const { container } = renderAgents([agent({ pane: undefined })])
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('shows one icon per pane, oldest first, linked to its terminal', () => {
+    renderAgents([
+      agent({ sessionId: 'b', name: 'pest control', pane: { id: '%2', createdAt: '2026-11-15T08:00:00.000Z' } }),
+      agent({ sessionId: 'a', name: 'ongoing', pane: { id: '%1', createdAt: '2026-11-15T07:00:00.000Z' } }),
+      agent({ sessionId: 'c', name: 'no tmux' }),
+    ])
+    const links = screen.getAllByRole('link')
+    expect(links.map((l) => l.textContent)).toEqual(['ON', 'PC'])
+    expect(links[0].getAttribute('href')).toBe('/claude-code/sessions/a?terminal=1')
+    expect(links[0].getAttribute('title')).toBe('ongoing\napp · personal\nthinking for 3 min')
+  })
+
+  it('shows the state as a ring class, a "?" on a question, and marks the open session', () => {
+    renderAgents([
+      agent({ sessionId: 'w', name: 'work', state: 'tool', pane: { id: '%1', createdAt: null } }),
+      agent({ sessionId: 'q', name: 'ask', state: 'waiting', waitingReason: 'question', pane: { id: '%2', createdAt: null } }),
+      agent({ sessionId: 'u', name: 'done', state: 'waiting', waitingReason: 'turn_done', pane: { id: '%3', createdAt: null } }),
+      agent({ sessionId: 'b', name: 'build', state: 'waiting', waitingReason: 'interrupted', backgroundJobs: 1, pane: { id: '%4', createdAt: null } }),
+      agent({ sessionId: 'i', name: 'rest', state: 'waiting', waitingReason: 'interrupted', pane: { id: '%5', createdAt: null } }),
+    ], 'w')
+    const work = screen.getByLabelText('work: thinking')
+    expect(work.classList).toContain('is-working')
+    expect(work.classList).toContain('is-active')
+    const ask = screen.getByLabelText('ask: asked you a question')
+    expect(ask.classList).toContain('is-question')
+    expect(ask.querySelector('.sidebar-agent-badge')?.textContent).toBe('?')
+    const done = screen.getByLabelText('done: turn done, not seen')
+    expect(done.classList).toContain('is-unseen')
+    expect(done.querySelector('.sidebar-agent-badge')).toBeNull()
+    expect(screen.getByLabelText('build: waiting on 1 background job').classList).toContain('is-background')
+    expect(screen.getByLabelText('rest: idle, stopped by you').classList).toContain('is-idle')
+  })
+})
+
+describe('attentionText', () => {
+  it('tells a permission prompt from a question', () => {
+    expect(attentionText({ state: 'waiting', waitingReason: 'permission' }, 'question')).toBe('waits for your approval')
+    expect(attentionText({ state: 'waiting', waitingReason: 'question' }, 'question')).toBe('asked you a question')
+  })
+  it('names the tool family while a tool runs, and your own stop', () => {
+    const tool = { id: 't', name: 'Bash', family: 'Shell', input: 'ls', status: 'pending', at: null } as const
+    expect(attentionText({ state: 'tool', currentTool: tool }, 'working')).toBe('using Shell')
+    expect(attentionText({ state: 'waiting', waitingReason: 'interrupted' }, 'idle')).toBe('idle, stopped by you')
+    expect(attentionText({ state: 'waiting', waitingReason: 'new_session' }, 'idle')).toBe('idle, new session')
+    expect(attentionText({ state: 'waiting', waitingReason: 'turn_done' }, 'idle')).toBe('idle')
+  })
+  it('lists the work going on without you', () => {
+    const wakeAt = new Date(2026, 10, 15, 10, 35).toISOString()
+    expect(attentionText({ state: 'waiting', backgroundJobs: 2, workers: 1, wakeAt }, 'background'))
+      .toBe('waiting on 2 background jobs, 1 subagent, a /loop wake-up at 10:35')
+  })
+})

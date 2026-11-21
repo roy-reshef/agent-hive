@@ -1,0 +1,221 @@
+/**
+ * BFF for agent control: can the dashboard start a claude, start one, ask
+ * how a new one is, list folders for its dialog, end a session, cancel a job
+ * of a session, and continue a session that has no claude in tmux.
+ *
+ * WHAT: checks a browser request, adds the control token, and passes the
+ * ingest answer through with its status and error text.
+ * WHY the status passes on (unlike other routes, where sanitizeError turns a
+ * refusal into 502): the dialog shows ingest's reason, for example "No such
+ * directory".
+ *
+ * The frontend never calls ingest directly.
+ */
+
+import type { NextRequest } from 'next/server'
+import { assertSourceToolId } from '@/lib/agent-tools/registry'
+import {
+  IngestHttpError,
+  requestIngest,
+  requireSourceScopedSession,
+  sanitizeError,
+  validateSessionId,
+} from '@/lib/agent-tools/server-adapter'
+import { controlHeaders, isTrustedControlRequest } from '@/lib/agent-tools/terminal-server'
+import { jsonError } from '@/lib/agent-tools/bff-route'
+import {
+  AGENT_NAME_REGEX,
+  JOB_KEY_REGEX,
+  type CancelJobRequest,
+  type ContinueRequest,
+  type NewAgentRequest,
+} from '@/types/terminal'
+
+/** Starting claude waits for tmux (3 s); ending it waits up to 5 s for /exit. More is a hang. */
+const INGEST_TIMEOUT_MS = 12_000
+
+/** A 400 or 403 response when the request may not use terminal control; null when it may. */
+function refuse(request: NextRequest, tool: string): Response | null {
+  try {
+    assertSourceToolId(tool)
+  } catch {
+    return jsonError('Invalid request', 400)
+  }
+  return isTrustedControlRequest(request.headers, request.method) ? null : jsonError('Forbidden', 403)
+}
+
+/**
+ * Send one request to ingest and pass its JSON answer through.
+ *
+ * @param ingestPath - The ingest path
+ * @param method     - GET or POST
+ * @param body       - The JSON body of a POST
+ */
+async function passJson(ingestPath: string, method: 'GET' | 'POST', body?: unknown): Promise<Response> {
+  try {
+    const { status, data } = await requestIngest<unknown>(ingestPath, {
+      method,
+      body,
+      cache: 'no-store',
+      timeout: INGEST_TIMEOUT_MS,
+      headers: controlHeaders(),
+    })
+    return Response.json(data, { status })
+  } catch (err) {
+    if (err instanceof IngestHttpError) return jsonError(err.upstreamError ?? 'Request failed', err.status)
+    return jsonError('Ingest service unreachable', 502)
+  }
+}
+
+/**
+ * GET: whether the dashboard can start a claude ({ available }).
+ * WHY the BFF answers alone: terminal control is on when the dashboard got the
+ * control token; ingest gets the same token from the same launcher.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export function newAgentsAvailable(request: NextRequest, tool: string): Response {
+  return refuse(request, tool) ?? Response.json({ available: Object.keys(controlHeaders()).length > 0 })
+}
+
+/**
+ * POST: start a new claude (NewAgentRequest); passes on only the known fields.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export async function startNewAgent(request: NextRequest, tool: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<NewAgentRequest> | null
+  if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
+  const { profile, cwd, cols, rows } = body
+  return passJson('/api/v1/agents', 'POST', { profile, cwd, cols, rows })
+}
+
+/**
+ * GET: how a new claude is (NewAgentStatus).
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ * @param name    - tmux session name from the URL
+ */
+export async function newAgentStatus(request: NextRequest, tool: string, name: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  if (!AGENT_NAME_REGEX.test(name)) return jsonError('Invalid request', 400)
+  return passJson(`/api/v1/agents/${encodeURIComponent(name)}`, 'GET')
+}
+
+/**
+ * GET: the subfolders of a folder (DirListing), for the New agent dialog.
+ *
+ * @param request - The browser request; `path` is the folder (a leading ~ is allowed)
+ * @param tool    - Provider id from the URL
+ */
+export async function listAgentDirs(request: NextRequest, tool: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const folder = request.nextUrl.searchParams.get('path') ?? ''
+  return passJson(`/api/v1/dirs?${new URLSearchParams({ path: folder })}`, 'GET')
+}
+
+/**
+ * POST: end the claude of a session and its shell (EndSessionResponse).
+ * Checks first that the session belongs to this tool.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function endSession(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  try {
+    validateSessionId(sessionId)
+    await requireSourceScopedSession(sessionId, assertSourceToolId(tool))
+  } catch (err) {
+    const { error, code } = sanitizeError(err)
+    return jsonError(error, code)
+  }
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/end`, 'POST', {})
+}
+
+/**
+ * POST: ask the claude of a session to stop one job (CancelJobRequest ->
+ * CancelJobResponse). Checks first that the session belongs to this tool.
+ * WHY only the key goes on: ingest builds the typed text from the job in its
+ * DB, so the browser cannot choose what is typed.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function cancelJob(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<CancelJobRequest> | null
+  if (typeof body?.key !== 'string' || !JOB_KEY_REGEX.test(body.key)) return jsonError('Invalid request', 400)
+  try {
+    validateSessionId(sessionId)
+    await requireSourceScopedSession(sessionId, assertSourceToolId(tool))
+  } catch (err) {
+    const { error, code } = sanitizeError(err)
+    return jsonError(error, code)
+  }
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/jobs/cancel`, 'POST', { key: body.key })
+}
+
+/**
+ * The error response when the session id is bad or the session is not of this tool; null when it is.
+ *
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+async function refuseSession(tool: string, sessionId: string): Promise<Response | null> {
+  try {
+    validateSessionId(sessionId)
+    await requireSourceScopedSession(sessionId, assertSourceToolId(tool))
+    return null
+  } catch (err) {
+    const { error, code } = sanitizeError(err)
+    return jsonError(error, code)
+  }
+}
+
+/**
+ * GET: how the dashboard can continue a session that has no claude in tmux
+ * (ContinueOptions). Checks first that the session belongs to this tool.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function continueOptions(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool) ?? await refuseSession(tool, sessionId)
+  if (refused) return refused
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/continue`, 'GET')
+}
+
+/**
+ * POST: resume the session, or start a new claude in its folder
+ * (ContinueRequest -> NewAgentResponse). Checks first that the session belongs
+ * to this tool.
+ * WHY only the mode and the size go on: ingest takes the folder and the
+ * profile from the session, so the browser cannot choose them.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function continueSession(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<ContinueRequest> | null
+  if (body?.mode !== 'resume' && body?.mode !== 'new') return jsonError('Invalid request', 400)
+  const sessionRefused = await refuseSession(tool, sessionId)
+  if (sessionRefused) return sessionRefused
+  const { mode, cols, rows } = body
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/continue`, 'POST', { mode, cols, rows })
+}

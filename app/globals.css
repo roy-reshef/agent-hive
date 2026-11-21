@@ -1,0 +1,25 @@
+/* Global stylesheet entry, imported once by app/layout.tsx.
+
+   All styles are plain CSS in styles/:
+   - tokens.css      colors (light and dark), fonts, text sizes, radius
+   - base.css        CSS reset and page-level styles
+   - components.css  pieces shared by several pages
+   - shell.css       header, side nav, status bar, overlays
+   - sessions.css, replay.css, hive.css   one file per page
+   - terminal.css    the live terminal on the session page
+   - notes.css       the session notes panel on the session page
+   - settings.css    the settings page
+   - inbox.css       the inbox page
+
+   Order matters: later files win over earlier ones at equal specificity. */
+@import "../styles/tokens.css";
+@import "../styles/base.css";
+@import "../styles/components.css";
+@import "../styles/shell.css";
+@import "../styles/sessions.css";
+@import "../styles/replay.css";
+@import "../styles/hive.css";
+@import "../styles/terminal.css";
+@import "../styles/notes.css";
+@import "../styles/settings.css";
+@import "../styles/inbox.css";
