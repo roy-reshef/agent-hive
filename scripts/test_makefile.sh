@@ -35,7 +35,7 @@ mk() { make --no-print-directory -C "$ROOT" "$@" 2>&1; }
 check "make with no target prints help" "$(mk help)" "$(mk)"
 targets="$(mk help | awk '/^  [a-z]/ { print $1 }' | tr '\n' ' ')"
 check "help lists every target" \
-  "help start stop restart status logs serve install uninstall update sessions kill-session kill-sessions deps dev test typecheck lint check doctor clean db-reset " \
+  "help start stop restart status logs serve install reinstall uninstall update sessions kill-session kill-sessions deps dev test typecheck lint check doctor clean db-reset " \
   "$targets"
 
 # --- every target has a recipe that make accepts ---
@@ -59,6 +59,9 @@ check "db-reset: deletes the DB and its WAL files" yes \
   "$(yes_if grep -qx 'rm -f "/x/i.db" "/x/i.db-wal" "/x/i.db-shm"' <<<"$(INGEST_DB_PATH=/x/i.db mk -n db-reset CONFIRM=yes)")"
 check "db-reset: default DB is the one of bin/agenthive.js" yes \
   "$(yes_if grep -q "rm -f \"$HOME/.agenthive/ingest.db\"" <<<"$(mk -n db-reset CONFIRM=yes)")"
+check "reinstall: stop, install, then start with DIRS" \
+  "$(printf '%s\n' 'scripts/agenthive-cli.sh stop' 'scripts/install.sh' 'scripts/agenthive-cli.sh start /a')" \
+  "$(mk -n reinstall DIRS=/a | grep -v '^make ')"
 check "uninstall: stops the dashboard first" "scripts/agenthive-cli.sh stop" "$(mk -n uninstall | head -1)"
 
 # --- guards, run for real ---

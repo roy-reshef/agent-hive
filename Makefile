@@ -22,7 +22,7 @@ export PATH := $(dir $(NODE_BIN)):$(PATH)
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help start stop restart status logs serve install uninstall update \
+.PHONY: help start stop restart status logs serve install reinstall uninstall update \
   sessions kill-session kill-sessions deps dev test typecheck lint check \
   doctor clean db-reset
 
@@ -54,6 +54,13 @@ serve: ## run the dashboard in the foreground (Ctrl+C stops it)
 ##@ Install
 install: ## build with Node 24 and link ~/.local/bin/agenthive
 	@scripts/install.sh
+
+# WHY one make per target: a single "$(MAKE) stop install start" may run the
+# three at the same time under make -j. DIRS goes to start through MAKEFLAGS.
+reinstall: ## stop the dashboard, install, start it again with DIRS
+	@$(MAKE) --no-print-directory stop
+	@$(MAKE) --no-print-directory install
+	@$(MAKE) --no-print-directory start
 
 uninstall: ## stop the dashboard, remove the command link (keeps the DB and the build)
 	@$(AGENTHIVE) stop

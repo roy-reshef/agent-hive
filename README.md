@@ -130,6 +130,7 @@ alias claude-personal='CLAUDE_CONFIG_DIR=~/.claude-personal agenthive claude'
 | Target | What it does |
 | --- | --- |
 | `make install`, `make update`, `make uninstall` | Install, update (`git pull` first, then restart a running dashboard) or remove the link. |
+| `make reinstall` | Stop the dashboard, install, and start it again: run it after a code change. |
 | `make start`, `make stop`, `make restart`, `make status`, `make logs` | The dashboard in the background. |
 | `make serve` | The dashboard in the foreground. |
 | `make sessions` | List the claude sessions in agenthive tmux. |
@@ -138,7 +139,7 @@ alias claude-personal='CLAUDE_CONFIG_DIR=~/.claude-personal agenthive claude'
 | `make check` | Lint, typecheck and all tests. |
 | `make db-reset CONFIRM=yes` | Delete the index. The next start indexes the last 30 days again. |
 
-`DIRS` sets the profiles, for example `make start DIRS=~/.claude`. The default is `~/.claude-personal ~/.claude`. `restart` and `update` also use `DIRS`, not the dirs of the last start.
+`DIRS` sets the profiles, for example `make start DIRS=~/.claude`. The default is `~/.claude-personal ~/.claude`. `restart`, `reinstall` and `update` also use `DIRS`, not the dirs of the last start.
 
 ## Development
 
