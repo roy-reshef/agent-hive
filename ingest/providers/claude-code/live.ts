@@ -203,20 +203,28 @@ export function oneShotFireMs(cron: string, calledMs: number): number | null {
  * WHY Agent checks its reply: an Agent runs in the background with
  * run_in_background, and also by itself (the reply says "Async agent
  * launched"). In the transcripts 23 of 80 background agents had no flag.
- * WHY a CronCreate without an id is no job: it failed and scheduled nothing.
+ * WHY a call whose reply has no id is no job: the job did not start. The
+ * call was refused (permission denied, a hook, an interrupt) or has no reply
+ * yet, and a CronCreate without an id failed and scheduled nothing. No end
+ * notice comes for such a call and TaskStop cannot name it, so it would stay
+ * in the list until the claude process ends. Every started job's reply has
+ * its id (137 of 137 Bash and Monitor jobs, 98 of 98 background agents in
+ * the transcripts).
  */
 function jobOf(call: BackgroundCall): BackgroundJob | null {
   const reply = call.results[0] ?? '';
   const base = { key: call.toolId, startedAt: call.at };
   if (call.name === 'Bash' || call.name === 'Monitor') {
     const taskId = reply.match(TASK_ID)?.[1];
+    if (!taskId) return null;
     const kind = call.name === 'Bash' ? 'bash' as const : 'monitor' as const;
-    return { ...base, kind, ...(taskId ? { taskId } : {}), label: labelOf(call.input, 'description', 'command') };
+    return { ...base, kind, taskId, label: labelOf(call.input, 'description', 'command') };
   }
   if (call.name === 'Agent') {
     if (call.input.run_in_background !== true && !reply.includes('Async agent launched')) return null;
     const taskId = reply.match(AGENT_ID)?.[1];
-    return { ...base, kind: 'agent', ...(taskId ? { taskId } : {}), label: labelOf(call.input, 'description', 'name') };
+    if (!taskId) return null;
+    return { ...base, kind: 'agent', taskId, label: labelOf(call.input, 'description', 'name') };
   }
   if (call.name === 'CronCreate') {
     const taskId = reply.match(CRON_ID)?.[1];

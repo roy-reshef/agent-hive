@@ -43,11 +43,10 @@ describe('jobRows', () => {
 })
 
 describe('cancelBlocker', () => {
-  it('says why Cancel is off: no terminal control, no agenthive pane, no id yet', () => {
+  it('says why Cancel is off: no terminal control, no agenthive pane', () => {
     expect(cancelBlocker({ agent: agent({}), job: job({}) }, true)).toBeNull()
     expect(cancelBlocker({ agent: agent({}), job: job({}) }, false)).toContain('agenthive serve')
     expect(cancelBlocker({ agent: agent({ pane: undefined }), job: job({}) }, true)).toContain('agenthive tmux')
-    expect(cancelBlocker({ agent: agent({}), job: job({ taskId: undefined }) }, true)).toBe('This job has no id yet')
     // The loop has no id; ScheduleWakeup stops it.
     expect(cancelBlocker({ agent: agent({}), job: job({ kind: 'loop', taskId: undefined }) }, true)).toBeNull()
   })

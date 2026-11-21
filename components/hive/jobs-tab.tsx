@@ -49,10 +49,9 @@ export function jobRows(agents: LiveAgent[]): JobRow[] {
  * @param row       - The job and its session
  * @param controlOn - True when the dashboard has terminal control (agenthive serve)
  */
-export function cancelBlocker({ agent, job }: JobRow, controlOn: boolean): string | null {
+export function cancelBlocker({ agent }: JobRow, controlOn: boolean): string | null {
   if (!controlOn) return 'Cancel needs terminal control: start the dashboard with agenthive serve'
   if (!agent.pane) return 'This session does not run in agenthive tmux, so the dashboard cannot type into it'
-  if (job.kind !== 'loop' && !job.taskId) return 'This job has no id yet'
   return null
 }
 

@@ -180,12 +180,14 @@ describe('runningBackgroundJobs', () => {
   const note = (status?: string) =>
     `<task-notification>\n<task-id>t1</task-id>\n${status ? `<status>${status}</status>\n` : ''}</task-notification>`;
 
+  const START = 'Command running in background with ID: t1.';
+
   it('counts a job until a notification ends it', () => {
     expect(runningBackgroundJobs([call({})], new Set(), AT_MS)).toBe(1);
-    expect(runningBackgroundJobs([call({ results: ['start', note('completed')] })], new Set(), AT_MS)).toBe(0);
-    expect(runningBackgroundJobs([call({ results: ['start', note('failed')] })], new Set(), AT_MS)).toBe(0);
+    expect(runningBackgroundJobs([call({ results: [START, note('completed')] })], new Set(), AT_MS)).toBe(0);
+    expect(runningBackgroundJobs([call({ results: [START, note('failed')] })], new Set(), AT_MS)).toBe(0);
     // The old user-message form has no status.
-    expect(runningBackgroundJobs([call({ results: ['start', note()] })], new Set(), AT_MS)).toBe(0);
+    expect(runningBackgroundJobs([call({ results: [START, note()] })], new Set(), AT_MS)).toBe(0);
   });
   it('ends a job stopped with TaskStop', () => {
     expect(runningBackgroundJobs([call({})], new Set(['t1']), AT_MS)).toBe(0);
@@ -233,11 +235,24 @@ describe('listRunningJobs', () => {
     expect(listRunningJobs([agent({}, launched)], none, none, AT_MS)).toEqual([
       { key: 'toolu_a', kind: 'agent', taskId: 'ad2606551ee2b4a6e', label: 'Read the docs', startedAt: AT },
     ]);
-    expect(listRunningJobs([agent({ run_in_background: true }, '')], none, none, AT_MS)).toHaveLength(1);
+    expect(listRunningJobs([agent({ run_in_background: true }, launched)], none, none, AT_MS)).toHaveLength(1);
     expect(listRunningJobs([agent({}, 'Here is what I found')], none, none, AT_MS)).toEqual([]);
     // The agent's task notification ends it, as for the other jobs.
     const done = '<task-notification>\n<task-id>ad2606551ee2b4a6e</task-id>\n<status>completed</status>\n</task-notification>';
     expect(listRunningJobs([{ ...agent({}, launched), results: [launched, done] }], none, none, AT_MS)).toEqual([]);
+  });
+  // WHY: a refused call never starts, so no end notice comes and TaskStop
+  // cannot name it. As a job it would stay until the claude process ends.
+  it('skips a Bash, Monitor or Agent call that did not start: refused, or no reply yet', () => {
+    const denied = 'Permission to use Bash with command sleep 60 has been denied.';
+    const refused: BackgroundCall[] = [
+      { toolId: 'toolu_b', name: 'Bash', input: { run_in_background: true, command: 'sleep 60' }, at: AT, results: [denied] },
+      { toolId: 'toolu_m', name: 'Monitor', input: { command: 'tail -f log' }, at: AT, results: ['Monitor failed to start'] },
+      { toolId: 'toolu_a', name: 'Agent', input: { run_in_background: true }, at: AT, results: ['The user doesn\'t want to proceed with this tool use.'] },
+    ];
+    expect(listRunningJobs(refused, none, none, AT_MS)).toEqual([]);
+    expect(listRunningJobs(refused.map((call) => ({ ...call, results: [] })), none, none, AT_MS)).toEqual([]);
+    expect(runningBackgroundJobs(refused, none, AT_MS)).toBe(0);
   });
   it('lists a cron with its schedule until CronDelete or the 7-day expiry', () => {
     const recurring = cron({ cron: '7 * * * *', prompt: 'check the deploy' });
