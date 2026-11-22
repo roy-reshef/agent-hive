@@ -35,8 +35,13 @@ export const INPUT_HINT_SQL = `CASE WHEN json_valid(tc.input_json) THEN COALESCE
   json_extract(tc.input_json, '$.description')
 ) END`;
 
-/** The "No" option of claude's tool permission dialog or plan approval dialog. */
-const APPROVAL_OPTION = /^[\s│|]*(?:[❯›>]\s*)?\d+\.\s+(?:(?:No|Deny), and tell Claude what to do differently|No, keep planning)/m;
+/**
+ * The "No" option of claude's tool permission dialog or plan approval dialog.
+ * WHY a bare "No" too: claude 2.1.330 shows "3. No" (with "Tab to amend")
+ * in place of "3. No, and tell Claude what to do differently". An
+ * AskUserQuestion choice can also be "No": the route checks for a question first.
+ */
+const APPROVAL_OPTION = /^[\s│|]*(?:[❯›>]\s*)?\d+\.\s+(?:(?:No|Deny), and tell Claude what to do differently|No, keep planning|No\s*$)/m;
 /** How many lines at the bottom of the screen hold the dialog options. */
 const APPROVAL_LINES = 15;
 

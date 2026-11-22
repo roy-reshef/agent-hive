@@ -346,13 +346,26 @@ describe('showsApprovalDialog', () => {
     '╰──────────────────────────────────────────────╯',
     '',
   ].join('\n');
+  // The bottom of a real pane while an Edit waits for approval (claude 2.1.330).
+  const bareNo = [
+    ' Do you want to make this edit to notes.md?',
+    ' ❯ 1. Yes',
+    '   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session',
+    '   3. No',
+    '',
+    ' Esc to cancel · Tab to amend',
+    '──────────────────────────────────────────── ongoing ─',
+    '',
+  ].join('\n');
   it('finds the permission dialog and the plan approval dialog at the bottom', () => {
     expect(showsApprovalDialog(permission)).toBe(true);
+    expect(showsApprovalDialog(bareNo)).toBe(true);
     expect(showsApprovalDialog('Would you like to proceed?\n❯ 1. Yes, and auto-accept edits\n  2. No, keep planning\n')).toBe(true);
     expect(showsApprovalDialog('  1. Allow once\n  2. Deny, and tell Claude what to do differently (esc)')).toBe(true);
   });
   it('ignores the words in plain text, and a dialog that scrolled up', () => {
     expect(showsApprovalDialog('The dialog says: 3. No, and tell Claude what to do differently\n> ')).toBe(false);
+    expect(showsApprovalDialog('  3. Not now\n  4. No more tests\n> ')).toBe(false);
     expect(showsApprovalDialog(permission + '\n'.repeat(1) + Array(20).fill('output line').join('\n'))).toBe(false);
   });
 });
@@ -382,6 +395,11 @@ describe('showsQuestionDialog', () => {
     expect(showsQuestionDialog(question)).toBe(true);
     expect(showsQuestionDialog('  1. Yes\n  2. Chat about this\n')).toBe(true);
   });
+  it('finds a question with a "No" choice, which the approval check finds too: so the route checks for a question first', () => {
+    const yesNo = '  1. Yes\n  2. No\n❯ 3. Type something.\n  4. Chat about this\n';
+    expect(showsQuestionDialog(yesNo)).toBe(true);
+    expect(showsApprovalDialog(yesNo)).toBe(true);
+  });
   it('ignores the words in plain text, a dialog that scrolled up, and a permission dialog', () => {
     expect(showsQuestionDialog('The dialog has a 4. Chat about this option, see?\n> ')).toBe(false);
     expect(showsQuestionDialog(question + Array(25).fill('output line').join('\n'))).toBe(false);
@@ -393,8 +411,9 @@ describe('withPaneDialogs', () => {
   const agent = (sessionId: string, state: 'tool' | 'thinking' | 'waiting', paneId?: string) => ({
     sessionId, state, stateSince: '2026-11-21T10:00:00.000Z', ...(paneId ? { pane: { id: paneId, createdAt: null } } : {}),
   }) as unknown as LiveAgent;
+  // The order of the route: a question first.
   const dialogOf = (_agent: LiveAgent, screen: string) =>
-    showsApprovalDialog(screen) ? 'permission' as const : showsQuestionDialog(screen) ? 'question' as const : null;
+    showsQuestionDialog(screen) ? 'question' as const : showsApprovalDialog(screen) ? 'permission' as const : null;
   const PERMISSION = '  3. No, and tell Claude what to do differently (esc)';
   const QUESTION = '  4. Chat about this';
 

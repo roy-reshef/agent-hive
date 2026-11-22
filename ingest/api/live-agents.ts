@@ -349,8 +349,9 @@ liveAgentsRoutes.get('/api/v1/live-agents', async (c) => {
     (paneId) => capturePaneScreen(socket, paneId),
     (agent, screen) => {
       const signals = signalsOfSession(db, agent.sessionId);
-      if (signals.showsApprovalDialog(screen)) return 'permission';
-      return signals.showsQuestionDialog(screen) ? 'question' : null;
+      // WHY the question first: a question can have a "No" choice, which the approval check also finds.
+      if (signals.showsQuestionDialog(screen)) return 'question';
+      return signals.showsApprovalDialog(screen) ? 'permission' : null;
     },
     paneDialogsSeen,
     result.generatedAt,
