@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import {
+  claudeRecap,
   nextClaudeTitle,
   parseClaudeSession,
   queuedClaudeTaskNotification,
@@ -642,6 +643,38 @@ describe('parseClaudeSession titles', () => {
     const result = await parseClaudeSession(filePath, 'test-project');
     expect(result.session.name).toBe('ongoing');
     expect(result.cursorState).toMatchObject({ titleRank: 3 });
+  });
+
+  it('marks a /rename as the user\'s name and keeps the latest recap, without its footer', async () => {
+    const result = await parseClaudeSession(path.join(__dirname, '../../fixtures/claude/session-titles.jsonl'), 'test-project');
+    expect(result.session).toMatchObject({
+      userNamed: true,
+      recap: 'You want the offhours job reviewed. Your next step: run the tests.',
+      recapAt: '2024-01-01T00:00:03Z',
+    });
+    // A recap is no message: the replay does not show it.
+    expect(result.messages.map((message) => message.content)).not.toContain(expect.stringContaining('You want'));
+  });
+
+  it('does not mark a session that has no /rename', async () => {
+    const result = await parseClaudeSession(path.join(__dirname, '../../fixtures/claude/basic-session.jsonl'), 'test-project');
+    expect(result.session.userNamed).toBe(false);
+    expect(result.session.recap).toBeUndefined();
+  });
+});
+
+describe('claudeRecap', () => {
+  it('reads an away_summary record without its footer', () => {
+    expect(claudeRecap({
+      type: 'system', subtype: 'away_summary', timestamp: '2026-11-17T14:49:58.973Z',
+      content: 'You want X. Your next step: Y. (turn off recaps in /config)',
+    } as never)).toEqual({ text: 'You want X. Your next step: Y.', at: '2026-11-17T14:49:58.973Z' });
+  });
+
+  it('ignores other system records, and an empty recap', () => {
+    expect(claudeRecap({ type: 'system', subtype: 'turn_duration', content: 'x' } as never)).toBeUndefined();
+    expect(claudeRecap({ type: 'user', subtype: 'away_summary', content: 'x' } as never)).toBeUndefined();
+    expect(claudeRecap({ type: 'system', subtype: 'away_summary', content: ' (turn off recaps in /config)' } as never)).toBeUndefined();
   });
 });
 

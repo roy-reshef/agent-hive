@@ -45,9 +45,16 @@ type ClaudeSessionContext = SessionContext & {
 /** Fast path: Claude writes these lines with `type` as the first key. */
 const API_REQUEST_BLOB_PREFIX = '{"type":"api-request-blob"';
 
+/**
+ * Rank of the user's own name (/rename). A session with it is a mission.
+ * WHY not agent-name: Claude Code writes it with the text of its own
+ * ai-title when the user gave no name.
+ */
+const USER_TITLE_RANK = 3;
+
 /** Records that name a session, highest priority first. */
 const TITLE_RECORDS = [
-  { type: 'custom-title', key: 'customTitle', rank: 3 }, // the user's /rename
+  { type: 'custom-title', key: 'customTitle', rank: USER_TITLE_RANK }, // the user's /rename
   { type: 'agent-name', key: 'agentName', rank: 2 },
   { type: 'ai-title', key: 'aiTitle', rank: 1 }, // a title Claude Code made
 ] as const;
@@ -70,6 +77,26 @@ export function nextClaudeTitle(parsed: ClaudeJsonlLine, currentRank: number): {
   const value = (parsed as unknown as Record<string, unknown>)[record.key];
   if (typeof value !== 'string' || !value.trim()) return undefined;
   return { title: value.trim(), rank: record.rank };
+}
+
+/** The text Claude Code adds at the end of each recap. */
+const RECAP_FOOTER = /\s*\(turn off recaps in \/config\)\s*$/;
+
+/**
+ * Claude's recap from one record, or undefined when the record is not one.
+ *
+ * WHAT: a system record with subtype away_summary, which Claude Code writes
+ * when you come back to a session ("You want X. Your next step: Y."),
+ * without its "(turn off recaps in /config)" footer.
+ * WHY: the Missions page shows where each mission stands without a model call.
+ *
+ * @param parsed - One JSONL record
+ */
+export function claudeRecap(parsed: ClaudeJsonlLine): { text: string; at?: string } | undefined {
+  const record = parsed as unknown as Record<string, unknown>;
+  if (parsed.type !== 'system' || record.subtype !== 'away_summary' || typeof record.content !== 'string') return undefined;
+  const text = record.content.replace(RECAP_FOOTER, '').trim();
+  return text ? { text, at: parsed.timestamp } : undefined;
 }
 
 type ClaudeUsageRecord = NonNullable<ClaudeJsonlLine['message']>['usage'];
@@ -181,6 +208,8 @@ interface ClaudeRead {
   titleRank: number;
   /** Title from a title record of this read. */
   title?: string;
+  /** The latest recap of this read (claudeRecap). */
+  recap?: { text: string; at?: string };
   cwd?: string;
   gitBranch?: string;
   sessionMetadata: ClaudeSessionMetadata | null;
@@ -335,8 +364,8 @@ function claudeToolResultText(content: unknown): string {
  *
  * WHAT, in order: title, cwd and branch; drop a uuid seen before; start and
  * end time; a compact record gives a system message; session metadata and
- * relationship; background-job notifications pair with their tool call; an
- * interrupt gives a system message; local commands are skipped; tool results
+ * relationship; background-job notifications pair with their tool call; a
+ * recap sets the session's recap; an interrupt gives a system message; local commands are skipped; tool results
  * pair with their tool call (a result-only record gives a tool_result
  * message); any other message opens a turn (user) or joins it, and an
  * assistant message gives its tool calls and thinking blocks.
@@ -360,6 +389,7 @@ function consumeClaudeRecord(read: ClaudeRead, parsed: ClaudeJsonlLine, lineNum:
     read.title = title.title;
     read.titleRank = title.rank;
     patch.name = title.title;
+    if (title.rank === USER_TITLE_RANK) patch.userNamed = true;
   }
 
   if (typeof parsed.cwd === 'string' && parsed.cwd.trim()) {
@@ -468,6 +498,14 @@ function consumeClaudeRecord(read: ClaudeRead, parsed: ClaudeJsonlLine, lineNum:
       content: queuedNotification.content,
       isPartial: false,
     }, lineNum);
+    return;
+  }
+
+  const recap = claudeRecap(parsed);
+  if (recap) {
+    read.recap = recap;
+    patch.recap = recap.text;
+    patch.recapAt = recap.at;
     return;
   }
 
@@ -666,6 +704,9 @@ export async function parseClaudeSession(
     project: sessionMetadata?.cwd || read.cwd || context.project,
     // Sync falls back to the first prompt when the file has no title record.
     name: read.title,
+    userNamed: read.titleRank === USER_TITLE_RANK,
+    recap: read.recap?.text,
+    recapAt: read.recap?.at,
     startedAt,
     endedAt,
     status: endedAt ? 'idle' : 'active',

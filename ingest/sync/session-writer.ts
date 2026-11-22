@@ -243,6 +243,9 @@ export function writeSessionToDatabase(
             is_truncated = ?,
             termination_status = ?,
             name = ?,
+            user_named = ?,
+            recap = ?,
+            recap_at = ?,
             project = ?,
             root_session_id = ?,
             parent_session_id = ?,
@@ -274,6 +277,9 @@ export function writeSessionToDatabase(
           parseResult.session.metrics.isTruncated ? 1 : 0,
           parseResult.session.metrics.terminationStatus || '',
           parseResult.session.name || '',
+          parseResult.session.userNamed ? 1 : 0,
+          parseResult.session.recap || null,
+          parseResult.session.recapAt || null,
           parseResult.session.project,
           parseResult.session.rootSessionId || null,
           parseResult.session.parentSessionId || null,
@@ -294,7 +300,7 @@ export function writeSessionToDatabase(
         // Insert new session
         cachedStatement(database, `
           INSERT INTO sessions (
-            id, source, project, name, started_at, ended_at, status,
+            id, source, project, name, user_named, recap, recap_at, started_at, ended_at, status,
             root_session_id, parent_session_id, relationship_type,
             message_count, user_message_count, total_output_tokens, total_input_tokens,
             total_cache_read_tokens, total_cache_write_tokens, total_reasoning_tokens, total_tokens,
@@ -302,12 +308,15 @@ export function writeSessionToDatabase(
             parser_malformed_lines, is_truncated, termination_status,
             file_path, file_size, file_mtime, file_hash, last_sync_at,
             cwd, git_branch, source_session_id, source_version
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           parseResult.session.id,
           parseResult.session.source,
           parseResult.session.project,
           parseResult.session.name || '',
+          parseResult.session.userNamed ? 1 : 0,
+          parseResult.session.recap || null,
+          parseResult.session.recapAt || null,
           parseResult.session.startedAt,
           parseResult.session.endedAt,
           parseResult.session.status,
@@ -447,6 +456,9 @@ export function appendSessionDeltaToDatabase(
               WHEN (name IS NULL OR name = '') THEN COALESCE(NULLIF(?, ''), name)
               ELSE name
             END,
+            user_named = MAX(user_named, ?),
+            recap = COALESCE(?, recap),
+            recap_at = COALESCE(?, recap_at),
             started_at = COALESCE(started_at, ?),
             ended_at = COALESCE(?, ended_at),
             relationship_type = COALESCE(?, relationship_type),
@@ -469,6 +481,10 @@ export function appendSessionDeltaToDatabase(
           delta.sessionPatch.name || '',
           // A session whose first sync had no user message gets its name here.
           PROVIDERS[delta.sourceType].sessionName?.(delta.messages) ?? '',
+          // A /rename stays: a later title record of lower rank does not reach the patch.
+          delta.sessionPatch.userNamed ? 1 : 0,
+          delta.sessionPatch.recap || null,
+          delta.sessionPatch.recapAt || null,
           delta.sessionPatch.startedAt || null,
           delta.sessionPatch.endedAt || null,
           delta.sessionPatch.relationshipType || null,
@@ -489,16 +505,19 @@ export function appendSessionDeltaToDatabase(
       } else {
         cachedStatement(db, `
           INSERT INTO sessions (
-            id, source, project, started_at, ended_at, status,
+            id, source, project, user_named, recap, recap_at, started_at, ended_at, status,
             message_count, user_message_count, total_output_tokens, total_input_tokens,
             has_tool_calls, parser_malformed_lines, is_truncated,
             file_path, file_size, file_mtime, last_sync_at,
             cwd, git_branch, source_session_id, source_version
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           sessionId,
           delta.sourceType,
           projectPatch || 'default',
+          delta.sessionPatch.userNamed ? 1 : 0,
+          delta.sessionPatch.recap || null,
+          delta.sessionPatch.recapAt || null,
           delta.sessionPatch.startedAt || null,
           delta.sessionPatch.endedAt || null,
           delta.sessionPatch.status || 'idle',

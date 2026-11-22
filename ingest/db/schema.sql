@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   project TEXT NOT NULL,
   name TEXT,
 
+  -- Missions page: the user gave the name (/rename), and claude's latest recap
+  user_named INTEGER NOT NULL DEFAULT 0 CHECK(user_named IN (0, 1)),
+  recap TEXT,
+  recap_at TEXT,
+
   -- Timestamps
   started_at TEXT,
   ended_at TEXT,

@@ -7,7 +7,7 @@ import definition from '@/lib/agent-tools/claude-code/definition'
 
 const push = vi.fn()
 const nav = vi.hoisted(() => ({ pathname: '/claude-code/sessions' }))
-/** The live agents of every profile, as the inbox feed would hold them. */
+/** The live agents of every profile, as the all-profiles feed would hold them. */
 const all = vi.hoisted(() => ({ agents: [] as unknown[] }))
 
 vi.mock('next/navigation', () => ({
@@ -49,8 +49,8 @@ describe('SidebarNav', () => {
   it('shows an icon button per nav item, named by its title, plus the panel button, Settings and Help', () => {
     render(<SidebarNav />)
     const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))
-    // The inbox is the top item: it lists what needs you. There is no Overview.
-    expect(names).toEqual(['Inbox', 'Hive', 'Sessions', 'Bottom panel', 'Settings', 'Help'])
+    // Missions is the top item: the home page, with what needs you first. There is no Overview.
+    expect(names).toEqual(['Missions', 'Hive', 'Sessions', 'Bottom panel', 'Settings', 'Help'])
     expect(screen.getByRole('button', { name: 'Hive' }).querySelector('svg')).not.toBeNull()
   })
 
@@ -72,15 +72,15 @@ describe('SidebarNav', () => {
     expect(push).toHaveBeenCalledWith('/claude-code/settings')
   })
 
-  it('shows a dot on Inbox when a live agent waits for you, and none otherwise', () => {
+  it('shows a dot on Missions when a live agent waits for you, and none otherwise', () => {
     setAgents([{ state: 'tool' }])
     render(<SidebarNav />)
-    expect(screen.getByRole('button', { name: 'Inbox' }).querySelector('.sidebar-nav-dot')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Missions' }).querySelector('.sidebar-nav-dot')).toBeNull()
     cleanup()
 
     setAgents([{ state: 'waiting' }, { state: 'waiting' }])
     render(<SidebarNav />)
-    expect(screen.getByRole('button', { name: 'Inbox' }).querySelector('.sidebar-nav-dot')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Missions' }).querySelector('.sidebar-nav-dot')).not.toBeNull()
     expect(screen.getByLabelText('2 need you')).toBeTruthy()
   })
 

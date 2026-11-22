@@ -83,7 +83,7 @@ function readTailLines(filePath: string): string[] {
  *
  * @param source - sessions.source
  */
-function signalsOf(source: string): LiveSignals {
+export function signalsOf(source: string): LiveSignals {
   return (isTraceSource(source) ? PROVIDERS[source] : Object.values(PROVIDERS)[0]).live;
 }
 

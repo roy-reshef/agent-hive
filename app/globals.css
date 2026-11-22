@@ -9,7 +9,7 @@
    - terminal.css    the live terminal on the session page
    - notes.css       the session notes panel on the session page
    - settings.css    the settings page
-   - inbox.css       the inbox page
+   - missions.css    the missions page (the home page)
 
    Order matters: later files win over earlier ones at equal specificity. */
 @import "../styles/tokens.css";
@@ -22,4 +22,4 @@
 @import "../styles/terminal.css";
 @import "../styles/notes.css";
 @import "../styles/settings.css";
-@import "../styles/inbox.css";
+@import "../styles/missions.css";

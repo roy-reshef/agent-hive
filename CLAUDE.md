@@ -36,7 +36,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 
 | Path | What it holds |
 | --- | --- |
-| `app/(tool-shell)/[tool]/` | The pages. The URL has no route group: `/claude-code/inbox` is the home page. |
+| `app/(tool-shell)/[tool]/` | The pages. The URL has no route group: `/claude-code/missions` is the home page. |
 | `components/<page>/`, `components/shell/` | The UI of each page, and the header, nav and bottom panel of every page. |
 | `lib/agent-tools/` | The tool registry (UI definition) and `createSourceAdapter()` for the BFF routes. |
 | `lib/hive/`, `lib/notifications/`, `lib/settings/` | The attention rule (which agent needs you), desktop notifications, the settings sections. |

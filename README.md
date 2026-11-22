@@ -29,7 +29,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 
 | Page | What it shows |
 | --- | --- |
-| Inbox (home page) | The agents that need you, from all profiles: a question, a permission prompt, or a finished turn that you did not see. The longest wait is first. A wait of 5 min or more shows in the warning color. A click opens the agent's terminal. |
+| Missions (home page) | One card for each mission: a session you named with `/rename`, from all profiles. Sessions with the same name in one profile are one mission; the card shows the newest. Each card shows what it does now (a question, a permission prompt or a finished turn you did not see shows in red; a wait of 5 min or more in the warning color), claude's latest recap, your last prompt, the agent's last reply, and the prompts and files changed since you last looked at its session page. The missions that need you come first, two cards in a row, left to right. After 15 min with no use of the app (no key, click or pointer move), it opens this page by itself. A mission leaves the page after 7 days with no activity, unless it still runs in agenthive tmux. A click on the name opens its terminal. |
 | Hive | The live agents as voxel bees over a honeycomb, one color per profile. A bee holds the tool it uses, flies to a flower for each MCP server, wears a crown for a loaded skill and shows a "!" when it needs you. A bee that waits is dimmed. Subagents fly out as small bees, the honey in each cell is the context fill, and the sky follows your 5-hour plan usage. |
 | Sessions | All sessions, with search, a period, recent or live sessions only, grouping by project and sorting by column. |
 | Session replay | Every turn of one session: tool calls (input and output), thinking blocks, subagent links, injected context, system events and the tokens of each turn. |
@@ -40,7 +40,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 | Part | What it holds |
 | --- | --- |
 | Header | The plan usage, the indexing status while ingest syncs, the profile filter (with 2 or more profiles) and a clock. |
-| Left nav | Inbox, Hive and Sessions. The Inbox item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state: a click opens its terminal, a right-click opens the End session menu. Under those, one square icon for each shell from the "+": a click opens it, a right-click opens the Close shell menu. The "+" starts a new claude or a plain shell, in the folder and profile you pick. At the bottom: the bottom panel switch, Settings and Help. |
+| Left nav | Missions, Hive and Sessions. The Missions item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state: a click opens its terminal, a right-click opens the End session menu. Under those, one square icon for each shell from the "+": a click opens it, a right-click opens the Close shell menu. The "+" starts a new claude or a plain shell, in the folder and profile you pick. At the bottom: the bottom panel switch, Settings and Help. |
 | Bottom panel | Four tabs. Token usage: cost and token totals, and tokens per hour or day. Models & projects: the top models and projects by tokens or cost. Chat: the hive log. Jobs: the background jobs, crons and `/loop` wake-ups of the live sessions, each with Cancel. You can resize the panel. |
 | Tab title | The count of agents that need you, for example "(2) AgentHive". |
 

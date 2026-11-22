@@ -77,7 +77,7 @@ export function openDatabase(config: DatabaseConfig): Database.Database {
  * files, so ingest can make it again. Only session_notes holds data that the
  * files do not have, and a rebuild keeps it.
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Tables that schema.sql makes; initSchema checks that they exist. */
 const SCHEMA_TABLES = [

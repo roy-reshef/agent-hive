@@ -1,0 +1,210 @@
+/* Missions page (components/missions/missions-page.tsx).
+   WHAT: the title with the counts, then the cards, two in a row in page order
+   (left to right, then down), one in a row on a narrow window. A card: a head row
+   (initials in the state color, name, state, where), the facts (recap, your
+   last prompt, the last reply), and a foot row (what changed since your last
+   look, the sessions, the session page link).
+   WHY the page scrolls by itself: the shell content area does not scroll. */
+.missions-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 24px;
+}
+
+/* WHY a max width: long lines of recap and reply text are hard to read.
+   WHY 1600px: two cards share it, so each card keeps a line you can read. */
+.missions-root > * {
+  width: 100%;
+  max-width: 1600px;
+}
+
+.missions-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.missions-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.missions-subline {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.missions-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-card {
+  --mission-ring: var(--agent-idle);
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  &.is-question, &.is-permission, &.is-turn_done { --mission-ring: var(--agent-needs-you); }
+  &.is-working { --mission-ring: var(--agent-working); }
+  &.is-ended { --mission-ring: var(--border); }
+}
+
+.mission-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+/* The initials in the ring color of the sidebar icon: red needs you, yellow works, green idle. */
+.mission-initials {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  font-weight: 650;
+  border: 2px solid var(--mission-ring);
+  border-radius: 50%;
+}
+
+.mission-name {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--foreground);
+}
+
+@media (hover: hover) {
+  .mission-name:hover {
+    text-decoration: underline;
+  }
+}
+
+.mission-state {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+
+  &.is-needs-you { font-weight: 600; color: var(--agent-needs-you); }
+  &.is-late { color: var(--status-warning); }
+}
+
+.mission-where {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The facts: the label in a narrow column, the text in three lines at most. */
+.mission-facts {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.mission-fact-label {
+  color: var(--muted-foreground);
+}
+
+.mission-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+.mission-fact-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--foreground);
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.mission-fact-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* WHY margin-top auto: the two cards of a row are as tall as the taller one; the foot rows line up at the bottom. */
+.mission-foot {
+  display: flex;
+  margin-top: auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  border-top: 1px solid var(--line-soft);
+}
+
+.mission-news {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mission-link {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* Narrow window: one card in a row. */
+@media (max-width: 1100px) {
+  .missions-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Very narrow window: the label above its text. */
+@media (max-width: 720px) {
+  .mission-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mission-where {
+    margin-left: 0;
+  }
+}
+
+.missions-empty {
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.missions-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.missions-empty-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}

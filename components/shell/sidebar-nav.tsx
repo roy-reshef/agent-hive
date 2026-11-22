@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { CircleHelp, Hexagon, Inbox, List, Settings, type LucideIcon } from 'lucide-react'
+import { CircleHelp, Hexagon, List, Settings, Target, type LucideIcon } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { useHiveFeed } from '@/components/hive/hive-feed'
@@ -23,13 +23,13 @@ import { PanelToggle } from './shell-panel'
  * shows its short text label instead.
  */
 const NAV_ICONS: Record<string, LucideIcon> = {
-  inbox: Inbox,
+  missions: Target,
   hive: Hexagon,
   ses: List,
 }
 
-/** Nav item that shows a dot when a live agent needs you: the inbox lists them. */
-const NEEDS_YOU_ITEM = 'inbox'
+/** Nav item that shows a dot when a live agent needs you: the home page, which puts the missions that need you first. */
+const NEEDS_YOU_ITEM = 'missions'
 
 function SidebarNavInner() {
   const { toolId, definition, capabilities, href } = useAgentTool()
@@ -54,7 +54,7 @@ function SidebarNavInner() {
   useEffect(() => {
     if (activeSessionId && attended) markSeen(activeSessionId)
   }, [activeSessionId, attended, agents, markSeen])
-  // The dot counts what the inbox lists: every profile, whatever the filter says.
+  // The dot counts every profile, whatever the filter says, as the Missions page does.
   const { agents: allAgents } = useAllLiveAgents(toolId)
   const needYou = allAgents.filter((agent) => needsYou(agentAttention(agent, seenNow[agent.sessionId]))).length
 

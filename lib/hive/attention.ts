@@ -66,7 +66,7 @@ export type NeedsYouReason = 'question' | 'permission' | 'turn_done'
  * Why an agent needs you now, or null when it does not.
  *
  * WHAT: the rule of the red ring (agentAttention), with the kind of wait.
- * The inbox and the notifications both use it, so they always agree.
+ * The Missions page and the notifications both use it, so they always agree.
  *
  * @param agent    - The live agent
  * @param seenAtMs - When you last looked at its session page; undefined when never

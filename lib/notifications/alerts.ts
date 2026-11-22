@@ -15,7 +15,7 @@ import { agentLabel, projectLabel } from '@/components/hive/hive-model'
 import { needsYouReason, type NeedsYouReason, type SeenSessions } from '@/lib/hive/attention'
 import type { LiveAgent } from '@/types/hive'
 
-/** Why an agent needs you: the same reasons as the inbox. */
+/** Why an agent needs you: the same reasons as the sidebar icons and the Missions page. */
 export type AlertReason = NeedsYouReason
 
 /** The notification settings that the rules read (see lib/notifications/settings.ts). */

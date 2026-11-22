@@ -108,6 +108,11 @@ export interface TraceSession {
   /** Profile (named sessions root) the session file is in, such as `personal`. */
   profile?: string;
   name?: string;
+  /** True when the user gave the name (/rename): the session is a mission (Missions page). */
+  userNamed?: boolean;
+  /** Claude's latest recap of the session ("You want X. Your next step: Y."), and its time. */
+  recap?: string;
+  recapAt?: string;
   startedAt: string | null;
   endedAt: string | null;
   updatedAt?: string;

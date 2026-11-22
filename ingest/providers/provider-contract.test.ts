@@ -78,7 +78,7 @@ function dumpRows(): Record<string, unknown[]> {
   const db = getDatabase();
   const all = (sql: string) => db.prepare(sql).all();
   return {
-    sessions: all(`SELECT id, source, project, name, started_at, ended_at, status, root_session_id,
+    sessions: all(`SELECT id, source, project, name, user_named, recap, recap_at, started_at, ended_at, status, root_session_id,
       parent_session_id, relationship_type, message_count, user_message_count, total_output_tokens,
       total_input_tokens, total_cache_read_tokens, total_cache_write_tokens, total_reasoning_tokens,
       total_tokens, has_tool_calls, file_path, file_size, cwd, git_branch, source_session_id,

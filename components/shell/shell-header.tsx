@@ -32,7 +32,7 @@ export function ShellHeader() {
 
   return (
     <header className="shell-header">
-      {/* Brand: links to the home page, the Inbox */}
+      {/* Brand: links to the home page, Missions */}
       <Link
         href={href(definition.defaultRoute)}
         aria-label="AgentHive home"

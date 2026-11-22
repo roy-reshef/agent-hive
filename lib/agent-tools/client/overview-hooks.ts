@@ -291,7 +291,7 @@ export function useLiveAgents(toolId: AgentToolId): {
 
 /**
  * Hook: the live sessions of every profile, whatever the profile filter says
- * (the inbox and its nav dot).
+ * (the Missions page and the nav dot).
  *
  * WHY all profiles: an agent that waits for you is blocked in any profile.
  * WHY no extra cost with "All": polls of the same URL share one request, so

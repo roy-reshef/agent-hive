@@ -48,7 +48,7 @@ describe('ShellHeader', () => {
     const withoutPlan = { ...claudeDefinition, ui: { ...claudeDefinition.ui, features: { ...claudeDefinition.ui.features, planUsage: false } } }
     hookMocks.useAgentTool.mockReturnValueOnce({ toolId: 'claude-code', definition: withoutPlan, href: (route: string) => `/claude-code${route}` })
     render(<ShellHeader />)
-    expect(screen.getByRole('link', { name: 'AgentHive home' }).getAttribute('href')).toBe('/claude-code/inbox')
+    expect(screen.getByRole('link', { name: 'AgentHive home' }).getAttribute('href')).toBe('/claude-code/missions')
     expect(screen.queryByRole('group', { name: 'Plan usage' })).toBeNull()
   })
 

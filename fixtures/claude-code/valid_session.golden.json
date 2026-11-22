@@ -3,6 +3,7 @@
     "id": "valid_session",
     "source": "claude-code",
     "project": "/Users/alice/code/my-app",
+    "userNamed": false,
     "startedAt": "2024-01-01T10:00:00Z",
     "endedAt": "2024-01-01T10:05:05Z",
     "status": "idle",

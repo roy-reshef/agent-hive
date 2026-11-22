@@ -10,20 +10,20 @@ import { formatToolDisplay } from '@/components/replay/tool-formatters'
 const definition: AgentToolDefinition = {
   id: 'claude-code',
   label: 'Claude Code',
-  defaultRoute: '/inbox',
+  defaultRoute: '/missions',
   capabilities: {
     sessions: true,
     replay: true,
     activity: true,
     subagents: true,
   },
-  // The inbox is the home page, so it comes first.
+  // Missions is the home page, so it comes first.
   nav: [
     {
-      id: 'inbox',
-      href: (toolId) => `/${toolId}/inbox`,
-      label: 'INB',
-      title: 'Inbox',
+      id: 'missions',
+      href: (toolId) => `/${toolId}/missions`,
+      label: 'MIS',
+      title: 'Missions',
     },
     {
       id: 'hive',

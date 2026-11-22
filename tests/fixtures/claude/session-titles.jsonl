@@ -1,7 +1,9 @@
 {"uuid":"msg-1","type":"user","message":{"role":"user","content":"we are planning this change: LINBEE-1"},"timestamp":"2024-01-01T00:00:00Z"}
 {"type":"ai-title","aiTitle":"Plan the offhours job"}
 {"uuid":"msg-2","type":"assistant","message":{"role":"assistant","content":"Let me look.","model":"claude-3","usage":{"input_tokens":10,"output_tokens":5}},"timestamp":"2024-01-01T00:00:01Z"}
+{"uuid":"recap-1","parentUuid":"msg-2","type":"system","subtype":"away_summary","content":"You want an old plan. (turn off recaps in /config)","isMeta":false,"timestamp":"2024-01-01T00:00:01.500Z"}
 {"type":"custom-title","customTitle":"ongoing"}
 {"type":"agent-name","agentName":"ongoing"}
 {"type":"ai-title","aiTitle":"Offhours job triggering review"}
 {"uuid":"msg-3","type":"user","message":{"role":"user","content":"continue"},"timestamp":"2024-01-01T00:00:02Z"}
+{"uuid":"recap-2","parentUuid":"msg-3","type":"system","subtype":"away_summary","content":"You want the offhours job reviewed. Your next step: run the tests. (turn off recaps in /config)","isMeta":false,"timestamp":"2024-01-01T00:00:03Z"}
