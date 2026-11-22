@@ -338,6 +338,44 @@
   box-shadow: 0 0 0 2px var(--background);
 }
 
+/* Sidebar shells (sidebar-shells.tsx).
+   WHAT: one icon per shell from the "+" dialog, under the agent icons.
+   WHY a square in the mono font with a muted ring: it reads as a terminal, and it
+   stays apart from the round agent icons and their state colors (a shell has no state). */
+.sidebar-shells {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-shell {
+  flex: none;
+}
+
+/* The shell of the open shell page: the same mark as the open agent. */
+.sidebar-shell.is-active {
+  background-color: color-mix(in oklch, var(--accent) 28%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.sidebar-shell-initials {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 2px var(--muted-foreground);
+}
+
 /* New agent (components/terminal/new-agent.tsx, dir-picker.tsx).
    WHAT: the "+" under the agent icons, and its dialog: a modal over the page.
    WHY a modal: the folder browser needs more room than the space by the bar.

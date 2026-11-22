@@ -11,6 +11,11 @@
  *   GET  /api/v1/agents/:name                   NewAgentStatus: does it run, is its session known
  *   GET  /api/v1/agents/:name/stream            SSE: attach to a new claude by its tmux session
  *                                               name; same events as terminal/stream
+ *   POST /api/v1/shells                         NewAgentRequest: start a plain shell in tmux, apart
+ *                                               from any session (NewAgentResponse)
+ *   GET  /api/v1/shells                         ShellList: the shells from POST /shells that run
+ *   GET  /api/v1/shells/:name/stream            SSE: attach to one of them; same events as terminal/stream
+ *   POST /api/v1/shells/:name/close             kill one of them (CloseShellResponse)
  *   GET  /api/v1/dirs?path=<folder>              DirListing: the subfolders of a folder, for the
  *                                               New agent dialog (see terminal/dirs.ts)
  *   POST /api/v1/sessions/:id/end               end the session's claude and its shell
@@ -50,17 +55,30 @@ import {
   TERMINAL_MIN_CELLS,
   AGENT_NAME_REGEX,
   JOB_KEY_REGEX,
+  SHELL_NAME_REGEX,
   type CancelJobResponse,
+  type CloseShellResponse,
   type ContinueOptions,
   type DirListing,
   type EndSessionResponse,
   type NewAgentResponse,
   type NewAgentStatus,
+  type ShellInfo,
+  type ShellList,
   type TerminalAvailability,
   type TerminalMessage,
 } from '../../types/terminal.js';
 import { CONTROL_TOKEN_HEADER, controlTokenFromEnv, tmuxSocketFromEnv, tokenMatches } from '../terminal/control.js';
-import { attachArgs, listSessionPanes, movedSessionPane, tmuxEnv, tmuxSessionExists, type SessionPane } from '../terminal/tmux.js';
+import {
+  attachArgs,
+  killTmuxSession,
+  listNewShells,
+  listSessionPanes,
+  movedSessionPane,
+  tmuxEnv,
+  tmuxSessionExists,
+  type SessionPane,
+} from '../terminal/tmux.js';
 import { createTerminalHub, loadNodePtySpawn, type SpawnPty, type TerminalHub } from '../terminal/hub.js';
 import {
   agentSessionName,
@@ -77,6 +95,7 @@ import {
   configDirOfSessionFile,
   ensureShellSession,
   isDirectory,
+  newShellName,
   removeFile,
   resolveShellTarget,
   shellSessionName,
@@ -118,6 +137,12 @@ export interface TerminalDeps {
   resolveAgent: (profile: unknown, cwd: unknown) => AgentTarget | { error: string };
   /** Start a new claude in tmux; rejects when tmux fails. */
   startAgent: (target: AgentTarget, size: { cols: number; rows: number }) => Promise<void>;
+  /** Where a new shell from the "+" dialog runs, from its profile and directory, or an error text. ensureShell starts it. */
+  resolveNewShell: (profile: unknown, cwd: unknown) => ShellTarget | { error: string };
+  /** The shells from the "+" dialog that run (see listNewShells). */
+  listShells: () => Promise<ShellInfo[]>;
+  /** Kill the tmux session of a shell from the "+" dialog; false when it does not run. */
+  closeShell: (name: string) => Promise<boolean>;
   /** Where a new claude for a session runs and whether it can resume, or why nothing can start (see planContinue). */
   planContinue: (sessionId: string) => ContinuePlan | ContinueError;
   /** True when a tmux session with this name runs. */
@@ -148,6 +173,14 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
   const repoRoot = env.AGENTHIVE_ROOT || process.cwd();
   const run = (file: string, args: string[], runEnv: NodeJS.ProcessEnv) =>
     execFileAsync(file, args, { timeout: 3_000, env: runEnv });
+  /** The dialog's profile as a config dir, and its directory as a full path; or the first error. */
+  const resolveDialog = (profile: unknown, cwd: unknown): { cwd: string; configDir: string } | { error: string } => {
+    const config = profileConfigDir(profile, listProfiles());
+    if ('error' in config) return config;
+    const dir = resolveAgentDir(cwd, os.homedir(), isDirectory);
+    if ('error' in dir) return dir;
+    return { cwd: dir.dir, configDir: config.configDir };
+  };
   return {
     token: controlTokenFromEnv(env),
     socket,
@@ -165,13 +198,16 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
       removeFile,
     }),
     resolveAgent: (profile, cwd) => {
-      const config = profileConfigDir(profile, listProfiles());
-      if ('error' in config) return config;
-      const dir = resolveAgentDir(cwd, os.homedir(), isDirectory);
-      if ('error' in dir) return dir;
-      return { name: agentSessionName(dir.dir), cwd: dir.dir, configDir: config.configDir };
+      const target = resolveDialog(profile, cwd);
+      return 'error' in target ? target : { name: agentSessionName(target.cwd), ...target };
     },
     startAgent: (target, size) => startAgentSession(target, size, { socket, repoRoot, env, run, writeEnvFile, removeFile }),
+    resolveNewShell: (profile, cwd) => {
+      const target = resolveDialog(profile, cwd);
+      return 'error' in target ? target : { name: newShellName(target.cwd), ...target };
+    },
+    listShells: () => listNewShells(socket),
+    closeShell: (name) => killTmuxSession(socket, name),
     planContinue: (sessionId) => {
       const db = getDatabase();
       const row = db.prepare(`SELECT cwd, file_path AS filePath, ${updatedAtExpr()} AS updatedAt FROM sessions WHERE id = ?`)
@@ -434,6 +470,61 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
     const spawn = await loadSpawn(c);
     if (spawn instanceof Response) return spawn;
     return attachStream(c, spawn, name, size);
+  });
+
+  // A new shell from the "+" dialog: the user's shell in a folder, with the
+  // chosen profile's env, apart from any session (see terminal/shell.ts).
+  // WHY the same checks as POST /agents: both start a process on this machine.
+  routes.post('/api/v1/shells', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') return c.json({ error: 'Invalid request' }, 400);
+    const cols = parseCells(body.cols, 120);
+    const rows = parseCells(body.rows, 32);
+    if (cols === null || rows === null) return c.json({ error: 'Invalid terminal size' }, 400);
+    const target = deps.resolveNewShell(body.profile, body.cwd);
+    if ('error' in target) return c.json({ error: target.error }, 400);
+    // Load node-pty first: a shell that no view can show would only pile up.
+    const spawn = await loadSpawn(c);
+    if (spawn instanceof Response) return spawn;
+    try {
+      await deps.ensureShell(target, { cols, rows });
+    } catch {
+      return c.json({ error: 'Could not start the shell in tmux' }, 502);
+    }
+    return c.json({ name: target.name } satisfies NewAgentResponse, 201);
+  });
+
+  // WHY behind the token: the list shows the folders of this machine.
+  routes.get('/api/v1/shells', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    return c.json({ shells: await deps.listShells() } satisfies ShellList);
+  });
+
+  routes.get('/api/v1/shells/:name/stream', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const name = c.req.param('name');
+    if (!SHELL_NAME_REGEX.test(name)) return c.json({ error: 'Invalid shell name' }, 400);
+    const size = sizeOf(c);
+    if (!size) return c.json({ error: 'Invalid terminal size' }, 400);
+    if (!(await deps.agentRunning(name))) return c.json({ error: 'This shell does not run any more' }, 404);
+    const spawn = await loadSpawn(c);
+    if (spawn instanceof Response) return spawn;
+    return attachStream(c, spawn, name, size);
+  });
+
+  // Close a shell from the "+" dialog. WHY only SHELL_NAME_REGEX names: this
+  // route must never kill a claude or a session shell.
+  routes.post('/api/v1/shells/:name/close', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const name = c.req.param('name');
+    if (!SHELL_NAME_REGEX.test(name)) return c.json({ error: 'Invalid shell name' }, 400);
+    if (!(await deps.closeShell(name))) return c.json({ error: 'This shell does not run any more' }, 404);
+    return c.json({ closed: true } satisfies CloseShellResponse);
   });
 
   // End a session: /exit in its claude pane, a kill after the grace time, and its shell.

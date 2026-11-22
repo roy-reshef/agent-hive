@@ -39,7 +39,34 @@ export const TERMINAL_MAX_INPUT_CHARS = 64 * 1024
 /** tmux session name of a claude started by `agenthive claude` or the dashboard: claude-<folder>-<4 hex>. */
 export const AGENT_NAME_REGEX = /^claude-[A-Za-z0-9_-]{1,120}$/
 
-/** POST /agents: start a new claude in the agenthive tmux server. */
+/**
+ * tmux session name of a shell started from the "+" dialog: term-<folder>-<4 hex>.
+ * WHY not "shell-": that prefix holds the session shells (shell-<session id>),
+ * and the shell list must not show them.
+ */
+export const SHELL_NAME_REGEX = /^term-[A-Za-z0-9_-]{1,120}$/
+
+/** One shell started from the "+" dialog that still runs, for the left bar. */
+export interface ShellInfo {
+  /** tmux session name (SHELL_NAME_REGEX) */
+  name: string
+  /** The folder it started in */
+  startDir: string
+  /** The folder it is in now (after a cd) */
+  currentDir: string
+}
+
+/** GET /shells: the shells from the "+" dialog that still run, oldest first. */
+export interface ShellList {
+  shells: ShellInfo[]
+}
+
+/** The answer to POST /shells/:name/close: its tmux session is killed. */
+export interface CloseShellResponse {
+  closed: true
+}
+
+/** POST /agents: start a new claude in the agenthive tmux server. POST /shells takes the same body. */
 export interface NewAgentRequest {
   /** A served profile name */
   profile: string
@@ -71,7 +98,7 @@ export interface ContinueRequest {
   rows?: number
 }
 
-/** The answer to POST /agents. */
+/** The answer to POST /agents and POST /shells. */
 export interface NewAgentResponse {
   /** The tmux session name */
   name: string

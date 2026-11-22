@@ -3,11 +3,16 @@
 /**
  * New agent: the "+" in the left bar, its dialog, and the status of a new claude.
  *
- * WHAT: the dialog asks for a profile and a directory (a folder browser, see
- * dir-picker.tsx), starts claude in the agenthive tmux server (BFF POST
- * /agents), and opens the New agent page of its tmux session. That page asks for the status until claude has a session.
+ * WHAT: the dialog asks for claude or a shell, a profile and a directory (a
+ * folder browser, see dir-picker.tsx). Claude starts in the agenthive tmux
+ * server (BFF POST /agents), and the New agent page of its tmux session
+ * opens. That page asks for the status until claude has a session. A shell
+ * (BFF POST /shells) opens on its shell page, and the left bar lists it
+ * while it runs (see sidebar-shells.tsx).
  * WHY a page by tmux session name: claude writes no transcript before the
- * first prompt, so there is no session page to open yet.
+ * first prompt, and a shell writes none, so there is no session page to open.
+ * WHY a shell takes a profile too: its CLAUDE_CONFIG_DIR is that profile's,
+ * so a claude that you start in it uses that profile.
  */
 
 import { useEffect, useState, type FormEvent } from 'react'
@@ -24,6 +29,25 @@ import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import type { AgentToolId } from '@/lib/agent-tools/types'
 import type { NewAgentResponse, NewAgentStatus } from '@/types/terminal'
+
+/** What the dialog starts: a claude, or a plain shell. */
+export type NewKind = 'claude' | 'shell'
+
+/** The text of each kind in the dialog. */
+const KIND_TEXT: Record<NewKind, { option: string; title: string; start: string; failed: string }> = {
+  claude: { option: 'Claude', title: 'New agent', start: 'Start claude', failed: 'Could not start claude' },
+  shell: { option: 'Shell', title: 'New shell', start: 'Open shell', failed: 'Could not start the shell' },
+}
+
+/**
+ * The page path of what the dialog started, below the tool.
+ *
+ * @param kind - What started
+ * @param name - Its tmux session name
+ */
+export function newPagePath(kind: NewKind, name: string): string {
+  return `/${kind === 'shell' ? 'shells' : 'agents'}/${encodeURIComponent(name)}`
+}
 
 /** How often the New agent page asks whether claude has a session. */
 const STATUS_POLL_MS = 2_000
@@ -84,14 +108,14 @@ export function useNewAgentStatus(toolId: string, name: string): NewAgentStatus 
 }
 
 /**
- * The dialog: profile, directory, Start. A modal in the middle of the page.
- * It closes on Escape (see NewAgentButton) or a click outside it.
+ * The dialog: claude or shell, profile, directory, Start. A modal in the
+ * middle of the page. It closes on Escape (see NewAgentButton) or a click outside it.
  *
  * WHY a modal: the folder browser needs more room than a popover by the "+".
  * WHY the first directory ends with "/": the list then shows what is in it.
  *
  * @param toolId    - Current tool
- * @param onStarted - Gets the tmux session name of the new claude
+ * @param onStarted - Gets what started and its tmux session name
  * @param onClose   - Closes the dialog
  */
 export function NewAgentDialog({
@@ -100,9 +124,11 @@ export function NewAgentDialog({
   onClose,
 }: {
   toolId: AgentToolId
-  onStarted: (name: string) => void
+  onStarted: (kind: NewKind, name: string) => void
   onClose: () => void
 }) {
+  const [kind, setKind] = useState<NewKind>('claude')
+  const text = KIND_TEXT[kind]
   const { profiles } = useProfiles(toolId)
   const selected = useProfileStore((s) => s.profile)
   const [chosen, setChosen] = useState('')
@@ -119,17 +145,17 @@ export function NewAgentDialog({
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch(toolUrl(toolId, '/agents'), {
+      const res = await fetch(toolUrl(toolId, kind === 'shell' ? '/shells' : '/agents'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profile, cwd, cols: 120, rows: 32 }),
       })
       const data = await res.json().catch(() => ({})) as Partial<NewAgentResponse> & { error?: string }
       if (res.ok && data.name) {
-        onStarted(data.name)
+        onStarted(kind, data.name)
         return
       }
-      setError(data.error ?? 'Could not start claude')
+      setError(data.error ?? text.failed)
     } catch {
       setError('The dashboard does not answer')
     }
@@ -141,8 +167,25 @@ export function NewAgentDialog({
       className="new-agent-backdrop"
       onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}
     >
-      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label="New agent" onSubmit={submit}>
-        <div className="new-agent-title">New agent</div>
+      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit}>
+        <div className="new-agent-title">{text.title}</div>
+        <div className="new-agent-field">
+          <span className="new-agent-label">Start</span>
+          <div className="seg is-small" role="radiogroup" aria-label="Start">
+            {(Object.keys(KIND_TEXT) as NewKind[]).map((each) => (
+              <button
+                key={each}
+                type="button"
+                role="radio"
+                aria-checked={each === kind}
+                className={cn('seg-option', each === kind && 'is-active')}
+                onClick={() => setKind(each)}
+              >
+                {KIND_TEXT[each].option}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="new-agent-field">
           <span className="new-agent-label">Profile</span>
           <div className="seg is-small" role="radiogroup" aria-label="Profile">
@@ -165,7 +208,7 @@ export function NewAgentDialog({
         <div className="new-agent-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn new-agent-start" disabled={starting || !profile || !cwd.trim()}>
-            {starting ? 'Starting…' : 'Start claude'}
+            {starting ? 'Starting…' : text.start}
           </button>
         </div>
       </form>
@@ -175,8 +218,8 @@ export function NewAgentDialog({
 }
 
 /**
- * The "+" in the left bar, under the agent icons; nothing while terminal control is off.
- * Its dialog closes on Escape or a click outside it.
+ * The "+" in the left bar, under the agent and shell icons; nothing while
+ * terminal control is off. Its dialog closes on Escape or a click outside it.
  */
 export function NewAgentButton() {
   const { toolId, href } = useAgentTool()
@@ -199,8 +242,8 @@ export function NewAgentButton() {
       <button
         type="button"
         className={cn('sidebar-nav-item', open && 'is-open')}
-        title="New agent"
-        aria-label="New agent"
+        title="New agent or shell"
+        aria-label="New agent or shell"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
@@ -212,9 +255,9 @@ export function NewAgentButton() {
         <NewAgentDialog
           toolId={toolId}
           onClose={() => setOpen(false)}
-          onStarted={(name) => {
+          onStarted={(kind, name) => {
             setOpen(false)
-            router.push(href(`/agents/${encodeURIComponent(name)}`))
+            router.push(href(newPagePath(kind, name)))
           }}
         />
       )}

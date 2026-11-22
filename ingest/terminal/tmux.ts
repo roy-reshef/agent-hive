@@ -2,7 +2,8 @@
  * tmux lookups for terminal control.
  *
  * WHAT: find the tmux pane of each Claude Code session on the agenthive tmux
- * server, and build the args that attach a new tmux client to it.
+ * server, list the shells from the "+" dialog, and build the args that attach
+ * a new tmux client to a tmux session.
  *
  * WHY a pane option: the SessionStart hook (scripts/agenthive-hook.sh) tags
  * each pane with @agenthive_session, and keeps the ids the pane ran before in
@@ -14,6 +15,7 @@
 
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { SHELL_NAME_REGEX, type ShellInfo } from '../../types/terminal.js';
 
 /** The pane of one Claude Code session. */
 export interface SessionPane {
@@ -116,6 +118,54 @@ export async function listSessionPanes(socket: string, run: RunCommand = runTmux
 }
 
 /**
+ * Tab-separated: tmux session name, its start folder, the folder of its pane
+ * now, and its start time (epoch s).
+ */
+export const SHELL_LIST_FORMAT = '#{session_name}\t#{session_path}\t#{pane_current_path}\t#{session_created}';
+
+/**
+ * Parse `tmux list-sessions -F SHELL_LIST_FORMAT` output into the shells from
+ * the "+" dialog, oldest first.
+ *
+ * WHAT: keeps only the names that SHELL_NAME_REGEX takes, so claudes and
+ * session shells (shell-<id>) stay out.
+ * WHY oldest first: a new shell then goes to the end of the left bar, and the
+ * icons you know do not move.
+ *
+ * @param stdout - The command output
+ */
+export function parseShellList(stdout: string): ShellInfo[] {
+  return stdout.split('\n')
+    .map((line) => line.split('\t'))
+    .filter(([name]) => name !== undefined && SHELL_NAME_REGEX.test(name))
+    .map(([name, startDir = '', currentDir = '', created = '']) => ({
+      shell: { name, startDir, currentDir: currentDir || startDir },
+      created: Number(created) || 0,
+    }))
+    .sort((a, b) => a.created - b.created || a.shell.name.localeCompare(b.shell.name))
+    .map(({ shell }) => shell);
+}
+
+/**
+ * The shells from the "+" dialog that run on the agenthive tmux server.
+ *
+ * WHY from tmux: a shell writes no transcript, so tmux is the only record of
+ * it. A shell that exits ends its tmux session, so the list never goes stale.
+ *
+ * @param socket - tmux server name (tmux -L)
+ * @param run    - Runs tmux; a fake in tests
+ * @returns The shells; empty when the server does not run or tmux is missing
+ */
+export async function listNewShells(socket: string, run: RunCommand = runTmux): Promise<ShellInfo[]> {
+  try {
+    const { stdout } = await run('tmux', ['-L', socket, 'list-sessions', '-F', SHELL_LIST_FORMAT]);
+    return parseShellList(stdout);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The text on a pane's screen now, or null when tmux cannot give it.
  *
  * WHY the screen only, no history: a dialog that waits for you sits at the
@@ -144,6 +194,26 @@ export async function capturePaneScreen(socket: string, paneId: string, run: Run
 export async function tmuxSessionExists(socket: string, name: string, run: RunCommand = runTmux): Promise<boolean> {
   try {
     await run('tmux', ['-L', socket, 'has-session', '-t', `=${name}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Kill one tmux session, such as a shell from the "+" dialog.
+ *
+ * WHAT: tmux sends SIGHUP to what runs in its panes, so the shell and the
+ * programs it started end.
+ *
+ * @param socket - tmux server name (tmux -L)
+ * @param name   - tmux session name; "=" makes it an exact match
+ * @param run    - Runs tmux; a fake in tests
+ * @returns False when no tmux session had that name
+ */
+export async function killTmuxSession(socket: string, name: string, run: RunCommand = runTmux): Promise<boolean> {
+  try {
+    await run('tmux', ['-L', socket, 'kill-session', '-t', `=${name}`]);
     return true;
   } catch {
     return false;

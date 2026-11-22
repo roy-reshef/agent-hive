@@ -5,8 +5,8 @@
  *
  * WHY: the "+" must show only while the dashboard can start a claude. The
  * dialog must offer the profile you look at and the directory of its newest
- * session, send what you chose, open the new claude's page, show why a
- * start failed, and close on Escape or a click outside it.
+ * session, send what you chose, open the new claude's or shell's page, show
+ * why a start failed, and close on Escape or a click outside it.
  */
 
 import '@testing-library/jest-dom/vitest'
@@ -21,12 +21,12 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
   useProfiles: () => ({ profiles: [{ name: 'default' }, { name: 'personal' }], loading: false }),
 }))
 
-import { NewAgentButton } from '@/components/terminal/new-agent'
+import { NewAgentButton, newPagePath } from '@/components/terminal/new-agent'
 
 /** A fake BFF: control on or off, sessions of each profile, and the answer to a start. */
 function stubBff(opts: { available: boolean; start?: { status: number; body: unknown } }) {
   const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === '/api/agent-tools/claude-code/agents' && init?.method === 'POST') {
+    if ((url === '/api/agent-tools/claude-code/agents' || url === '/api/agent-tools/claude-code/shells') && init?.method === 'POST') {
       return Response.json(opts.start?.body ?? {}, { status: opts.start?.status ?? 201 })
     }
     if (url === '/api/agent-tools/claude-code/agents') return Response.json({ available: opts.available })
@@ -64,7 +64,7 @@ describe('NewAgentButton', () => {
   it('starts claude with the chosen profile and directory, then opens its page', async () => {
     const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-app-ab12' } } })
     render(<NewAgentButton />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
 
     // The header's profile, and the directory of its newest session, with "/" so its folders show.
     expect(screen.getByRole('radio', { name: 'personal' })).toHaveAttribute('aria-checked', 'true')
@@ -81,10 +81,28 @@ describe('NewAgentButton', () => {
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ profile: 'default', cwd: '~/dev/app', cols: 120, rows: 32 })
   })
 
+  it('opens a shell with the chosen profile and directory, then opens its page', async () => {
+    const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'term-app-ab12' } } })
+    render(<NewAgentButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
+    expect(screen.getByRole('radio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Shell' }))
+    expect(screen.getByRole('dialog', { name: 'New shell' })).toBeInTheDocument()
+    const dir = screen.getByRole('combobox', { name: 'Directory' })
+    await waitFor(() => expect(dir).toHaveValue('/w/personal-new/'))
+    fireEvent.click(screen.getByRole('button', { name: 'Open shell' }))
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/claude-code/shells/term-app-ab12'))
+    const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(post?.[0]).toBe('/api/agent-tools/claude-code/shells')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ profile: 'personal', cwd: '/w/personal-new/', cols: 120, rows: 32 })
+  })
+
   it("shows why the start failed, and stays open", async () => {
     stubBff({ available: true, start: { status: 400, body: { error: 'No such directory: /nope' } } })
     render(<NewAgentButton />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
     fireEvent.change(screen.getByRole('combobox', { name: 'Directory' }), { target: { value: '/nope' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start claude' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('No such directory: /nope')
@@ -95,7 +113,7 @@ describe('NewAgentButton', () => {
   it('closes on Escape and on a click outside the dialog, not on a click inside it', async () => {
     stubBff({ available: true })
     render(<NewAgentButton />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
     const dialog = screen.getByRole('dialog', { name: 'New agent' })
 
     fireEvent.pointerDown(dialog)
@@ -103,8 +121,15 @@ describe('NewAgentButton', () => {
     fireEvent.pointerDown(dialog.parentElement as HTMLElement)
     expect(screen.queryByRole('dialog', { name: 'New agent' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'New agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New agent or shell' }))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'New agent' })).not.toBeInTheDocument()
+  })
+})
+
+describe('newPagePath', () => {
+  it('gives the New agent page of a claude and the shell page of a shell', () => {
+    expect(newPagePath('claude', 'claude-app-ab12')).toBe('/agents/claude-app-ab12')
+    expect(newPagePath('shell', 'term-app-ab12')).toBe('/shells/term-app-ab12')
   })
 })

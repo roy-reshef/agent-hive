@@ -8,6 +8,7 @@
  * It shows the same claude process as the terminal tab, so you can switch
  * between them at any point. With kind "shell" it shows the session's shell
  * instead: a plain shell in the session's directory that ingest keeps in tmux.
+ * With kind "new-shell" it shows a shell from the "+" dialog, apart from any session.
  *
  * WHY xterm.js: a real terminal gives the same keys and screens as the
  * terminal tab (permission dialogs, Esc, Shift+Tab, vim mode, drafts). It is
@@ -27,8 +28,11 @@ import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 
 type Status = 'connecting' | 'attached' | 'ended' | 'failed'
 
-/** Which terminal: the claude pane of the session, the session's shell, or a new claude without a session yet. */
-export type TerminalKind = 'agent' | 'shell' | 'new'
+/**
+ * Which terminal: the claude pane of the session, the session's shell, a new
+ * claude without a session yet, or a shell from the "+" dialog.
+ */
+export type TerminalKind = 'agent' | 'shell' | 'new' | 'new-shell'
 
 const STATUS_TEXT: Record<TerminalKind, Record<Status, string>> = {
   agent: {
@@ -49,22 +53,30 @@ const STATUS_TEXT: Record<TerminalKind, Record<Status, string>> = {
     ended: 'claude exited',
     failed: 'This claude does not run any more',
   },
+  'new-shell': {
+    connecting: 'Starting the shell…',
+    attached: 'Shell',
+    ended: 'Shell exited',
+    failed: 'This shell does not run any more',
+  },
 }
 
 const HINT_TEXT: Record<TerminalKind, string> = {
   agent: 'Shift+Enter or Ctrl+J: new line. Shift+drag selects, Ctrl+Shift+C copies. Keys the browser keeps, such as Ctrl+W and Ctrl+T, do not reach claude.',
   shell: 'It keeps running when you close this panel. Type exit to end it. Shift+drag selects, Ctrl+Shift+C copies.',
   new: 'It keeps running in tmux when you leave this page. Shift+Enter or Ctrl+J: new line. Shift+drag selects, Ctrl+Shift+C copies.',
+  'new-shell': 'It keeps running when you leave this page: its icon in the left bar brings you back. Type exit to end it. Shift+drag selects, Ctrl+Shift+C copies.',
 }
 
 /**
  * The BFF stream path of a terminal, below /api/agent-tools/<tool>.
  *
  * @param kind - Which terminal
- * @param id   - The session id; for a new claude, its tmux session name
+ * @param id   - The session id; for a new claude or a shell from the "+" dialog, its tmux session name
  */
 export function terminalStreamPath(kind: TerminalKind, id: string): string {
   if (kind === 'new') return `/agents/${encodeURIComponent(id)}/stream`
+  if (kind === 'new-shell') return `/shells/${encodeURIComponent(id)}/stream`
   return `/sessions/${encodeURIComponent(id)}/${kind === 'shell' ? 'shell' : 'terminal'}/stream`
 }
 
@@ -74,8 +86,8 @@ function cssVar(el: Element, name: string): string {
 }
 
 /**
- * @param sessionId    - The session id; for kind "new", the tmux session name of the new claude
- * @param kind         - The claude pane ("agent", the default), the session's shell, or a new claude
+ * @param sessionId    - The session id; for kinds "new" and "new-shell", the tmux session name
+ * @param kind         - The claude pane ("agent", the default), the session's shell, a new claude, or a shell from the "+" dialog
  * @param selectionRef - Set to a reader of the text selected in the terminal while it is open
  *                       (the notes panel's "Add selection" uses it)
  * @param onClose      - When set, the bar shows a close button
@@ -129,7 +141,7 @@ export function SessionTerminal({
       fit.fit()
       // Only claude marks your messages; a shell prompt can start with the same mark.
       const paint =
-        kind === 'shell'
+        kind === 'shell' || kind === 'new-shell'
           ? null
           : paintYourMessages(term, {
               background: cssVar(host, '--terminal-you-bg'),
@@ -212,7 +224,7 @@ export function SessionTerminal({
   }, [toolId, sessionId, kind, selectionRef, userMark])
 
   return (
-    <section className={cn('session-terminal', `is-${kind}`)} aria-label={kind === 'shell' ? 'Session shell' : 'Live terminal'}>
+    <section className={cn('session-terminal', `is-${kind}`)} aria-label={kind === 'shell' ? 'Session shell' : kind === 'new-shell' ? 'Shell' : 'Live terminal'}>
       <div className="session-terminal-bar">
         <span className={cn('session-terminal-status', `is-${status}`)}>{STATUS_TEXT[kind][status]}</span>
         <span className="session-terminal-hint">{HINT_TEXT[kind]}</span>

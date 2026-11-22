@@ -2,7 +2,7 @@
  * BFF SSE pass-through for the terminal streams.
  *
  * WHAT: checks a browser request for a terminal stream (the agent's tmux
- * pane, the session's shell, or a new claude by its tmux session name), adds
+ * pane, the session's shell, or a new claude or shell by its tmux session name), adds
  * the control token and passes the ingest SSE stream through. When ingest refuses, its status and error text
  * pass through, so the EventSource stops instead of reconnecting.
  *
@@ -18,7 +18,7 @@ import { validateSessionId } from '@/lib/agent-tools/server-adapter'
 import { jsonError, sseResponse } from '@/lib/agent-tools/bff-route'
 import { getIngestBaseUrl } from '@/lib/ingest-url'
 import { controlHeaders, isTrustedControlRequest } from '@/lib/agent-tools/terminal-server'
-import { AGENT_NAME_REGEX } from '@/types/terminal'
+import { AGENT_NAME_REGEX, SHELL_NAME_REGEX } from '@/types/terminal'
 
 /** Which stream: the claude pane (`terminal`) or the session's shell (`shell`). */
 export type TerminalStreamKind = 'terminal' | 'shell'
@@ -61,6 +61,23 @@ export async function proxyAgentStream(request: NextRequest, tool: string, name:
   }
   if (!AGENT_NAME_REGEX.test(name)) return jsonError('Invalid request', 400)
   return passStream(request, `/api/v1/agents/${encodeURIComponent(name)}/stream`)
+}
+
+/**
+ * Pass the terminal stream of a shell from the "+" dialog, by its tmux session name.
+ *
+ * @param request - The browser request (forwards `cols` and `rows`)
+ * @param tool    - Provider id from the URL
+ * @param name    - tmux session name from the URL (term-<folder>-<hex>)
+ */
+export async function proxyNewShellStream(request: NextRequest, tool: string, name: string): Promise<Response> {
+  try {
+    assertSourceToolId(tool)
+  } catch {
+    return jsonError('Invalid request', 400)
+  }
+  if (!SHELL_NAME_REGEX.test(name)) return jsonError('Invalid request', 400)
+  return passStream(request, `/api/v1/shells/${encodeURIComponent(name)}/stream`)
 }
 
 /**

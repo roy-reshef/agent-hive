@@ -12,6 +12,7 @@ import { NewAgentButton } from '@/components/terminal/new-agent'
 import { EndSessionPopover } from '@/components/terminal/end-session'
 import { cn } from '@/lib/utils'
 import { SidebarAgents } from './sidebar-agents'
+import { SidebarShells } from './sidebar-shells'
 import { PanelToggle } from './shell-panel'
 
 /**
@@ -125,6 +126,7 @@ function SidebarNavInner() {
           onEnded={closeAgentMenu}
         />
       )}
+      {definition.ui.features.terminal && <SidebarShells />}
       {definition.ui.features.terminal && <NewAgentButton />}
       <div className="sidebar-nav-spacer" />
       <PanelToggle />

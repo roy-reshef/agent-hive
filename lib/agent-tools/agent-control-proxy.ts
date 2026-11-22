@@ -1,7 +1,8 @@
 /**
  * BFF for agent control: can the dashboard start a claude, start one, ask
- * how a new one is, list folders for its dialog, end a session, cancel a job
- * of a session, and continue a session that has no claude in tmux.
+ * how a new one is, start, list and close plain shells, list folders for its
+ * dialog, end a session, cancel a job of a session, and continue a session
+ * that has no claude in tmux.
  *
  * WHAT: checks a browser request, adds the control token, and passes the
  * ingest answer through with its status and error text.
@@ -26,6 +27,7 @@ import { jsonError } from '@/lib/agent-tools/bff-route'
 import {
   AGENT_NAME_REGEX,
   JOB_KEY_REGEX,
+  SHELL_NAME_REGEX,
   type CancelJobRequest,
   type ContinueRequest,
   type NewAgentRequest,
@@ -92,6 +94,47 @@ export async function startNewAgent(request: NextRequest, tool: string): Promise
   if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
   const { profile, cwd, cols, rows } = body
   return passJson('/api/v1/agents', 'POST', { profile, cwd, cols, rows })
+}
+
+/**
+ * POST: start a plain shell from the "+" dialog (NewAgentRequest ->
+ * NewAgentResponse); passes on only the known fields.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export async function startNewShell(request: NextRequest, tool: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<NewAgentRequest> | null
+  if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
+  const { profile, cwd, cols, rows } = body
+  return passJson('/api/v1/shells', 'POST', { profile, cwd, cols, rows })
+}
+
+/**
+ * GET: the shells from the "+" dialog that run (ShellList), for the left bar.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export async function listShells(request: NextRequest, tool: string): Promise<Response> {
+  return refuse(request, tool) ?? passJson('/api/v1/shells', 'GET')
+}
+
+/**
+ * POST: close a shell from the "+" dialog (CloseShellResponse).
+ * WHY the name check here too: a claude or a session shell name never reaches ingest.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ * @param name    - tmux session name from the URL (term-<folder>-<hex>)
+ */
+export async function closeShell(request: NextRequest, tool: string, name: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  if (!SHELL_NAME_REGEX.test(name)) return jsonError('Invalid request', 400)
+  return passJson(`/api/v1/shells/${encodeURIComponent(name)}/close`, 'POST', {})
 }
 
 /**

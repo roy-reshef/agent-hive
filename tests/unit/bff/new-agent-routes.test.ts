@@ -1,5 +1,5 @@
 /**
- * Tests for the BFF agent control routes: new agents and ending a session.
+ * Tests for the BFF agent control routes: new agents, new shells and ending a session.
  *
  * WHY: these routes start claude on the user's machine and show its
  * terminal. They must refuse a request from another page, add the control
@@ -12,6 +12,9 @@ import { NextRequest } from 'next/server'
 import { GET as getAvailable, POST as postAgent } from '@/app/api/agent-tools/[tool]/agents/route'
 import { GET as getStatus } from '@/app/api/agent-tools/[tool]/agents/[name]/route'
 import { GET as getStream } from '@/app/api/agent-tools/[tool]/agents/[name]/stream/route'
+import { GET as getShells, POST as postShell } from '@/app/api/agent-tools/[tool]/shells/route'
+import { GET as getShellStream } from '@/app/api/agent-tools/[tool]/shells/[name]/stream/route'
+import { POST as postShellClose } from '@/app/api/agent-tools/[tool]/shells/[name]/close/route'
 import { POST as postEnd } from '@/app/api/agent-tools/[tool]/sessions/[sessionId]/end/route'
 import { POST as postCancel } from '@/app/api/agent-tools/[tool]/sessions/[sessionId]/jobs/cancel/route'
 import { GET as getDirs } from '@/app/api/agent-tools/[tool]/dirs/route'
@@ -117,6 +120,82 @@ describe('new agent routes', () => {
     const stream = await getStream(new NextRequest(`${BASE}/claude-app-ab12/stream?cols=100&rows=30`, { headers: OWN_PAGE }), nameParams('claude-app-ab12'))
     expect(stream.headers.get('content-type')).toBe('text/event-stream')
     expect(streamSpy.mock.calls[0][0]).toBe('http://127.0.0.1:8078/api/v1/agents/claude-app-ab12/stream?cols=100&rows=30')
+  })
+})
+
+describe('new shell routes', () => {
+  const SHELLS = 'http://127.0.0.1:3030/api/agent-tools/claude-code/shells'
+  const cross = { host: '127.0.0.1:3030', origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' }
+
+  it('starts a shell with the token and only the known fields', async () => {
+    const fetchSpy = stubIngest(201, { name: 'term-app-ab12' })
+    const res = await postShell(new NextRequest(SHELLS, {
+      method: 'POST',
+      headers: OWN_PAGE,
+      body: JSON.stringify({ profile: 'personal', cwd: '~/app', cols: 100, rows: 30, command: 'rm -rf /' }),
+    }), toolParams)
+    expect(res.status).toBe(201)
+    expect(await res.json()).toEqual({ name: 'term-app-ab12' })
+    const [url, init] = fetchSpy.mock.calls[0]
+    expect(url).toBe('http://127.0.0.1:8078/api/v1/shells')
+    expect((init?.headers as Record<string, string>)[CONTROL_TOKEN_HEADER]).toBe(TOKEN)
+    expect(JSON.parse(String(init?.body))).toEqual({ profile: 'personal', cwd: '~/app', cols: 100, rows: 30 })
+  })
+
+  it('lists the shells with the token, and passes the reason on', async () => {
+    const list = { shells: [{ name: 'term-app-ab12', startDir: '/w/app', currentDir: '/w/app' }] }
+    const fetchSpy = stubIngest(200, list)
+    expect(await (await getShells(new NextRequest(SHELLS, { headers: OWN_PAGE }), toolParams)).json()).toEqual(list)
+    expect((fetchSpy.mock.calls[0][1]?.headers as Record<string, string>)[CONTROL_TOKEN_HEADER]).toBe(TOKEN)
+    stubIngest(403, { error: 'Terminal control is off' })
+    expect((await getShells(new NextRequest(SHELLS, { headers: OWN_PAGE }), toolParams)).status).toBe(403)
+  })
+
+  it('refuses another site without calling ingest', async () => {
+    const fetchSpy = stubIngest(201, { name: 'x' })
+    const body = JSON.stringify({ profile: 'personal', cwd: '/w' })
+    expect((await postShell(new NextRequest(SHELLS, { method: 'POST', headers: cross, body }), toolParams)).status).toBe(403)
+    expect((await getShells(new NextRequest(SHELLS, { headers: cross }), toolParams)).status).toBe(403)
+    const stream = new NextRequest(`${SHELLS}/term-app-ab12/stream`, { headers: cross })
+    expect((await getShellStream(stream, nameParams('term-app-ab12'))).status).toBe(403)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('closes a shell with the token, and never sends a claude or session shell name to ingest', async () => {
+    const fetchSpy = stubIngest(200, { closed: true })
+    const res = await postShellClose(
+      new NextRequest(`${SHELLS}/term-app-ab12/close`, { method: 'POST', headers: OWN_PAGE }),
+      nameParams('term-app-ab12'),
+    )
+    expect(await res.json()).toEqual({ closed: true })
+    const [url, init] = fetchSpy.mock.calls[0]
+    expect(url).toBe('http://127.0.0.1:8078/api/v1/shells/term-app-ab12/close')
+    expect((init?.headers as Record<string, string>)[CONTROL_TOKEN_HEADER]).toBe(TOKEN)
+    for (const name of ['claude-app-ab12', 'shell-s-1']) {
+      const bad = await postShellClose(new NextRequest(`${SHELLS}/${name}/close`, { method: 'POST', headers: OWN_PAGE }), nameParams(name))
+      expect(bad.status).toBe(400)
+    }
+    const cross = await postShellClose(
+      new NextRequest(`${SHELLS}/term-app-ab12/close`, { method: 'POST', headers: { host: '127.0.0.1:3030', origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' } }),
+      nameParams('term-app-ab12'),
+    )
+    expect(cross.status).toBe(403)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('streams a shell from the "+" dialog only, not a claude or a session shell', async () => {
+    const streamSpy = stubIngest(200, 'event: ready\ndata: {}\n\n')
+    const stream = await getShellStream(
+      new NextRequest(`${SHELLS}/term-app-ab12/stream?cols=100&rows=30`, { headers: OWN_PAGE }),
+      nameParams('term-app-ab12'),
+    )
+    expect(stream.headers.get('content-type')).toBe('text/event-stream')
+    expect(streamSpy.mock.calls[0][0]).toBe('http://127.0.0.1:8078/api/v1/shells/term-app-ab12/stream?cols=100&rows=30')
+    for (const name of ['claude-app-ab12', 'shell-s-1']) {
+      const res = await getShellStream(new NextRequest(`${SHELLS}/${name}/stream`, { headers: OWN_PAGE }), nameParams(name))
+      expect(res.status).toBe(400)
+    }
+    expect(streamSpy).toHaveBeenCalledTimes(1)
   })
 })
 

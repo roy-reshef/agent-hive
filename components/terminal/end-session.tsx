@@ -2,7 +2,8 @@
 
 /**
  * End session: the right-click menu of a sidebar agent icon, the End button
- * of the session page, and the confirm step they share.
+ * of the session page, and the confirm step they share (ConfirmPopover, which
+ * Close shell uses too, see close-shell.tsx).
  *
  * WHAT: asks "End claude in <name>?", then calls the BFF end route. Ingest
  * types /exit in the claude pane, kills it after a grace time, and ends the
@@ -65,7 +66,115 @@ export async function requestEndSession(
 }
 
 /**
- * The popover: an optional menu step ("End session"), then the confirm step.
+ * The confirm popover that End session and Close shell share: an optional
+ * menu step, then the question.
+ *
+ * WHY shared: both stop processes on this machine, so both ask the same way,
+ * and close the same way on Escape or a click outside.
+ *
+ * @param ariaLabel   - The dialog's name, such as "End my-session"
+ * @param menu        - When set, start with a menu: its title and its one item; else with the question
+ * @param question    - The question, such as "End claude in my-session?"
+ * @param note        - What stops, under the question
+ * @param confirmText - The confirm button; busyText while it waits
+ * @param onConfirm   - Does it; null when it worked, else the error text to show
+ * @param anchorRef   - The element that opened it: a click on it is not "outside", so it can toggle
+ * @param onDone      - After onConfirm worked
+ * @param onClose     - Escape, a click outside, or Cancel
+ */
+export function ConfirmPopover({
+  ariaLabel,
+  anchor,
+  side,
+  menu,
+  question,
+  note,
+  confirmText,
+  busyText,
+  anchorRef,
+  onConfirm,
+  onDone,
+  onClose,
+}: {
+  ariaLabel: string
+  anchor: AnchorRect
+  side: PopoverSide
+  menu?: { title: string; item: string }
+  question: string
+  note: string
+  confirmText: string
+  busyText: string
+  anchorRef?: RefObject<HTMLElement | null>
+  onConfirm: () => Promise<string | null>
+  onDone: () => void
+  onClose: () => void
+}) {
+  const [step, setStep] = useState<'menu' | 'confirm'>(menu ? 'menu' : 'confirm')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (rootRef.current?.contains(target) || anchorRef?.current?.contains(target)) return
+      onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPointer)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onPointer)
+    }
+  }, [onClose, anchorRef])
+
+  const confirm = async () => {
+    setBusy(true)
+    setError(null)
+    const failed = await onConfirm()
+    if (failed === null) {
+      onDone()
+      return
+    }
+    setError(failed)
+    setBusy(false)
+  }
+
+  const { top, left } = popoverPosition(anchor, side, typeof window === 'undefined' ? 1024 : window.innerWidth)
+  const position = { '--pop-top': `${top}px`, '--pop-left': `${left}px` } as CSSProperties
+
+  return (
+    <div ref={rootRef} className="end-session-popover" style={position} role="dialog" aria-label={ariaLabel}>
+      {step === 'menu' && menu ? (
+        <>
+          <div className="end-session-title">{menu.title}</div>
+          <button type="button" className="end-session-menu-item" onClick={() => setStep('confirm')}>
+            <Power aria-hidden="true" />
+            {menu.item}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="end-session-title">{question}</div>
+          <div className="end-session-text">{note}</div>
+          {error && <div className="end-session-error" role="alert">{error}</div>}
+          <div className="end-session-actions">
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <button type="button" className="btn end-session-confirm" disabled={busy} onClick={() => void confirm()}>
+              {busy ? busyText : confirmText}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The End session popover: an optional menu step ("End session"), then the confirm step.
  *
  * @param withMenu - Start with the menu (right-click on an icon); else with the confirm step
  * @param anchorRef - The element that opened it: a click on it is not "outside", so it can toggle
@@ -93,68 +202,27 @@ export function EndSessionPopover({
   onEnded: () => void
   onClose: () => void
 }) {
-  const [step, setStep] = useState<'menu' | 'confirm'>(withMenu ? 'menu' : 'confirm')
-  const [ending, setEnding] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as Node
-      if (rootRef.current?.contains(target) || anchorRef?.current?.contains(target)) return
-      onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointer)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointer)
-    }
-  }, [onClose, anchorRef])
-
   const end = async () => {
-    setEnding(true)
-    setError(null)
     const result = await requestEndSession(toolId, sessionId)
-    if (result.ok) {
-      notifySessionsRefresh()
-      onEnded()
-      return
-    }
-    setError(result.error)
-    setEnding(false)
+    if (!result.ok) return result.error
+    notifySessionsRefresh()
+    return null
   }
-
-  const { top, left } = popoverPosition(anchor, side, typeof window === 'undefined' ? 1024 : window.innerWidth)
-  const position = { '--pop-top': `${top}px`, '--pop-left': `${left}px` } as CSSProperties
-
   return (
-    <div ref={rootRef} className="end-session-popover" style={position} role="dialog" aria-label={`End ${label}`}>
-      {step === 'menu' ? (
-        <>
-          <div className="end-session-title">{label}</div>
-          <button type="button" className="end-session-menu-item" onClick={() => setStep('confirm')}>
-            <Power aria-hidden="true" />
-            End session
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="end-session-title">End claude in {label}?</div>
-          <div className="end-session-text">A running turn stops. The session shell ends too.</div>
-          {error && <div className="end-session-error" role="alert">{error}</div>}
-          <div className="end-session-actions">
-            <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button type="button" className="btn end-session-confirm" disabled={ending} onClick={() => void end()}>
-              {ending ? 'Ending…' : 'End'}
-            </button>
-          </div>
-        </>
-      )}
-    </div>
+    <ConfirmPopover
+      ariaLabel={`End ${label}`}
+      anchor={anchor}
+      side={side}
+      menu={withMenu ? { title: label, item: 'End session' } : undefined}
+      question={`End claude in ${label}?`}
+      note="A running turn stops. The session shell ends too."
+      confirmText="End"
+      busyText="Ending…"
+      anchorRef={anchorRef}
+      onConfirm={end}
+      onDone={onEnded}
+      onClose={onClose}
+    />
   )
 }
 

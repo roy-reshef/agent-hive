@@ -40,7 +40,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 | Part | What it holds |
 | --- | --- |
 | Header | The plan usage, the indexing status while ingest syncs, the profile filter (with 2 or more profiles) and a clock. |
-| Left nav | Inbox, Hive and Sessions. The Inbox item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state: a click opens its terminal, a right-click opens the End session menu. The "+" starts a new claude. At the bottom: the bottom panel switch, Settings and Help. |
+| Left nav | Inbox, Hive and Sessions. The Inbox item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state: a click opens its terminal, a right-click opens the End session menu. Under those, one square icon for each shell from the "+": a click opens it, a right-click opens the Close shell menu. The "+" starts a new claude or a plain shell, in the folder and profile you pick. At the bottom: the bottom panel switch, Settings and Help. |
 | Bottom panel | Four tabs. Token usage: cost and token totals, and tokens per hour or day. Models & projects: the top models and projects by tokens or cost. Chat: the hive log. Jobs: the background jobs, crons and `/loop` wake-ups of the live sessions, each with Cancel. You can resize the panel. |
 | Tab title | The count of agents that need you, for example "(2) AgentHive". |
 
@@ -56,6 +56,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 - The session page has a Replay | Terminal switch. Terminal shows the live terminal of a claude that you started with `agenthive claude`.
 - It is the same process as your terminal tab: you can type in either one and continue from the same point.
 - For a session without a terminal, a short reason shows next to Terminal. Click Terminal to continue it: Resume or Start new when the conversation can resume, else a new claude in its folder. Both use the session's own profile and folder.
+- The "+" in the left nav can also open a plain shell, apart from any session. It runs in agenthive tmux with the profile's `CLAUDE_CONFIG_DIR`, so a claude that you start in it uses that profile. It keeps running when you leave its page. Close on its page, Close shell on its icon, or `exit` in it ends it, and the programs that run in it. `agenthive attach term-<folder>-<hex>` opens it in a terminal tab.
 - With `pnpm dev`, terminal control is off and Terminal is grayed out.
 
 ## Install

@@ -101,8 +101,9 @@
   margin-left: auto;
 }
 
-/* New agent page (app/(tool-shell)/[tool]/agents/[name]/page.tsx).
-   WHAT: a title row, then the terminal of the new claude filling the page. */
+/* New agent page (app/(tool-shell)/[tool]/agents/[name]/page.tsx) and shell page
+   (app/(tool-shell)/[tool]/shells/[name]/page.tsx).
+   WHAT: a title row, then the terminal of the new claude or the shell filling the page. */
 .new-agent-page {
   display: flex;
   flex-direction: column;
@@ -127,6 +128,11 @@
 .new-agent-page-name {
   font-size: 12px;
   color: var(--muted-foreground);
+}
+
+/* The Close button of the shell page, at the right end of the title row. */
+.shell-page-actions {
+  margin-left: auto;
 }
 
 .new-agent-page-note {

@@ -7,7 +7,20 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { controlTokenFromEnv, tmuxSocketFromEnv, tokenMatches } from './control.js';
-import { attachArgs, capturePaneScreen, listSessionPanes, movedSessionPane, parsePaneList, PANE_LIST_FORMAT, tmuxEnv, tmuxSessionExists } from './tmux.js';
+import {
+  attachArgs,
+  capturePaneScreen,
+  killTmuxSession,
+  listNewShells,
+  listSessionPanes,
+  movedSessionPane,
+  parsePaneList,
+  parseShellList,
+  PANE_LIST_FORMAT,
+  SHELL_LIST_FORMAT,
+  tmuxEnv,
+  tmuxSessionExists,
+} from './tmux.js';
 import { createTerminalHub, type PtyLike } from './hub.js';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -95,6 +108,36 @@ describe('listSessionPanes', () => {
   });
 });
 
+describe('parseShellList', () => {
+  it('keeps only the shells from the "+" dialog, oldest first', () => {
+    const stdout = [
+      'term-web-cd34\t/w/web\t/w/web/src\t200',
+      'claude-app-ab12\t/w/app\t/w/app\t100',
+      'shell-6f1c-22ab\t/w/app\t/w/app\t100',
+      'term-app-ab12\t/w/app\t/tmp\t150',
+      '',
+    ].join('\n');
+    expect(parseShellList(stdout)).toEqual([
+      { name: 'term-app-ab12', startDir: '/w/app', currentDir: '/tmp' },
+      { name: 'term-web-cd34', startDir: '/w/web', currentDir: '/w/web/src' },
+    ]);
+  });
+  it('uses the start folder when tmux gives no current folder', () => {
+    expect(parseShellList('term-app-ab12\t/w/app\t\t100\n')).toEqual([
+      { name: 'term-app-ab12', startDir: '/w/app', currentDir: '/w/app' },
+    ]);
+  });
+});
+
+describe('listNewShells', () => {
+  it('asks the named tmux server for its sessions, and is empty when none runs', async () => {
+    const run = vi.fn().mockResolvedValue({ stdout: 'term-app-ab12\t/w/app\t/w/app\t100\n' });
+    expect(await listNewShells('agenthive', run)).toEqual([{ name: 'term-app-ab12', startDir: '/w/app', currentDir: '/w/app' }]);
+    expect(run).toHaveBeenCalledWith('tmux', ['-L', 'agenthive', 'list-sessions', '-F', SHELL_LIST_FORMAT]);
+    expect(await listNewShells('agenthive', vi.fn().mockRejectedValue(new Error('no server running')))).toEqual([]);
+  });
+});
+
 describe('capturePaneScreen', () => {
   it('reads the screen of one pane, and is null when tmux fails', async () => {
     const run = vi.fn().mockResolvedValue({ stdout: 'screen' });
@@ -110,6 +153,15 @@ describe('tmuxSessionExists', () => {
     expect(await tmuxSessionExists('agenthive', 'claude-app-ab12', run)).toBe(true);
     expect(run).toHaveBeenCalledWith('tmux', ['-L', 'agenthive', 'has-session', '-t', '=claude-app-ab12']);
     expect(await tmuxSessionExists('agenthive', 'claude-x', vi.fn().mockRejectedValue(new Error('no')))).toBe(false);
+  });
+});
+
+describe('killTmuxSession', () => {
+  it('kills the exact name, and is false when no session has it', async () => {
+    const run = vi.fn().mockResolvedValue({ stdout: '' });
+    expect(await killTmuxSession('agenthive', 'term-app-ab12', run)).toBe(true);
+    expect(run).toHaveBeenCalledWith('tmux', ['-L', 'agenthive', 'kill-session', '-t', '=term-app-ab12']);
+    expect(await killTmuxSession('agenthive', 'term-x', vi.fn().mockRejectedValue(new Error("can't find session")))).toBe(false);
   });
 });
 

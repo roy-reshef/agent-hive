@@ -13,11 +13,13 @@ import {
   configDirOfSessionFile,
   ensureShellSession,
   envFileText,
+  newShellName,
   resolveShellTarget,
   shellEnv,
   shellSessionName,
   type ShellDeps,
 } from './shell.js';
+import { SHELL_NAME_REGEX } from '../../types/terminal.js';
 
 /** A test env. The cast: Next's types make NODE_ENV a required key. */
 const env = (vars: Record<string, string>) => vars as NodeJS.ProcessEnv;
@@ -26,6 +28,15 @@ describe('shellSessionName', () => {
   it('keeps tmux-safe characters only', () => {
     expect(shellSessionName('6f1c-22ab')).toBe('shell-6f1c-22ab');
     expect(shellSessionName('a.b:c')).toBe('shell-a-b-c');
+  });
+});
+
+describe('newShellName', () => {
+  it('names the folder with tmux-safe characters, and is never a session shell name', () => {
+    expect(newShellName('/w/my.app', () => 'ab12')).toBe('term-my-app-ab12');
+    expect(newShellName('/', () => 'ab12')).toBe('term-root-ab12');
+    expect(SHELL_NAME_REGEX.test(newShellName('/w/app'))).toBe(true);
+    expect(SHELL_NAME_REGEX.test(shellSessionName('6f1c-22ab'))).toBe(false);
   });
 });
 

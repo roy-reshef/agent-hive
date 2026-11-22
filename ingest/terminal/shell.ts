@@ -47,6 +47,22 @@ export function shellSessionName(sessionId: string): string {
 }
 
 /**
+ * The tmux session name of a shell from the "+" dialog: term-<folder>-<4 hex>.
+ *
+ * WHAT: a plain shell apart from any session; ensureShellSession starts it
+ * like a session shell. The left bar finds it by the prefix (see listNewShells).
+ * WHY the folder and random hex: readable in `agenthive attach`, and unique
+ * when two shells share a folder, as agentSessionName does for claude.
+ *
+ * @param dir    - The folder the shell starts in
+ * @param random - Four hex characters; a fake in tests
+ */
+export function newShellName(dir: string, random: () => string = () => randomBytes(2).toString('hex')): string {
+  const base = path.basename(dir).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 100);
+  return `term-${base || 'root'}-${random()}`;
+}
+
+/**
  * The Claude config dir of a session file, from the profile root that holds it.
  *
  * WHY: a profile root is `<config dir>/projects`. A root without that last

@@ -42,6 +42,9 @@ const SHELL_TARGET: ShellTarget = { name: 'shell-sess-1', cwd: '/work/app', conf
 /** The new claude that the dialog asks for with profile "personal" and directory "/work/app". */
 const AGENT_TARGET: AgentTarget = { name: 'claude-app-ab12', cwd: '/work/app', configDir: '/h/.claude-personal' };
 
+/** The new shell that the dialog asks for with the same profile and directory. */
+const NEW_SHELL_TARGET: ShellTarget = { name: 'term-app-ab12', cwd: '/work/app', configDir: '/h/.claude-personal' };
+
 /**
  * Continue plans: "old-1" can resume in /work/app; "old-2" can start new only;
  * "gone-1" has no folder; other ids are unknown.
@@ -63,7 +66,8 @@ const RUNNING_JOBS: BackgroundJob[] = [
 
 /**
  * Routes with a tagged session "sess-1" in tmux session "claude-w-1". The
- * tmux sessions "claude-w-1" and "claude-app-ab12" run; the DB knows "sess-1".
+ * tmux sessions "claude-w-1", "claude-app-ab12" and "term-app-ab12" run; the
+ * DB knows "sess-1".
  */
 function setup(overrides: Partial<TerminalDeps> = {}) {
   const pty = controllablePty();
@@ -74,6 +78,7 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
   const endSession = vi.fn<TerminalDeps['endSession']>(async () => ({ forced: false }));
   const runningJobs = vi.fn<TerminalDeps['runningJobs']>((id) => (id === 'sess-1' ? RUNNING_JOBS : []));
   const sendStopRequest = vi.fn<TerminalDeps['sendStopRequest']>(async () => ({ sent: true as const }));
+  const closeShell = vi.fn<TerminalDeps['closeShell']>(async (name) => name === 'term-app-ab12');
   const deps: TerminalDeps = {
     token: TOKEN,
     socket: 'agenthive',
@@ -86,8 +91,13 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
       ? { error: 'Unknown profile' }
       : cwd === '/work/app' ? AGENT_TARGET : { error: `No such directory: ${String(cwd)}` }),
     startAgent,
+    resolveNewShell: (profile, cwd) => (profile !== 'personal'
+      ? { error: 'Unknown profile' }
+      : cwd === '/work/app' ? NEW_SHELL_TARGET : { error: `No such directory: ${String(cwd)}` }),
+    listShells: async () => [{ name: 'term-app-ab12', startDir: '/work/app', currentDir: '/work/app/src' }],
+    closeShell,
     planContinue: planOf,
-    agentRunning: async (name) => name === 'claude-w-1' || name === 'claude-app-ab12',
+    agentRunning: async (name) => ['claude-w-1', 'claude-app-ab12', 'term-app-ab12'].includes(name),
     sessionKnown: (sessionId) => sessionId === 'sess-1',
     endSession,
     listDirs: (folder) => (folder === '~/dev'
@@ -97,7 +107,7 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
     sendStopRequest,
     ...overrides,
   };
-  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest };
+  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, closeShell };
 }
 
 /**
@@ -331,6 +341,88 @@ describe('GET /api/v1/agents/:name/stream', () => {
     expect((await setup().app.request('/api/v1/agents/claude-gone-0000/stream', { headers: auth })).status).toBe(404);
     expect((await setup().app.request('/api/v1/agents/shell-sess-1/stream', { headers: auth })).status).toBe(400);
     expect((await setup().app.request('/api/v1/agents/claude-w-1/stream')).status).toBe(401);
+  });
+});
+
+describe('POST /api/v1/shells', () => {
+  const post = (app: ReturnType<typeof setup>['app'], body: unknown, headers: Record<string, string> = auth) =>
+    app.request('/api/v1/shells', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('refuses without control, and says why a profile, directory or size is wrong', async () => {
+    expect((await post(setup({ token: null }).app, { profile: 'personal', cwd: '/work/app' })).status).toBe(403);
+    expect((await post(setup().app, { profile: 'personal', cwd: '/work/app' }, {})).status).toBe(401);
+    const badDir = await post(setup().app, { profile: 'personal', cwd: '/nope' });
+    expect(badDir.status).toBe(400);
+    expect(await badDir.json()).toEqual({ error: 'No such directory: /nope' });
+    expect((await post(setup().app, { profile: 'other', cwd: '/work/app' })).status).toBe(400);
+    expect((await post(setup().app, { profile: 'personal', cwd: '/work/app', rows: 501 })).status).toBe(400);
+  });
+  it('starts the shell at the given size and gives its tmux session name', async () => {
+    const { app, ensureShell, startAgent } = setup();
+    const res = await post(app, { profile: 'personal', cwd: '/work/app', cols: 100, rows: 30 });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ name: 'term-app-ab12' });
+    expect(ensureShell).toHaveBeenCalledWith(NEW_SHELL_TARGET, { cols: 100, rows: 30 });
+    expect(startAgent).not.toHaveBeenCalled();
+  });
+  it('starts nothing without node-pty, and is 502 when tmux fails', async () => {
+    const noPty = setup({ loadSpawn: async () => { throw new Error('no module'); } });
+    expect((await post(noPty.app, { profile: 'personal', cwd: '/work/app' })).status).toBe(503);
+    expect(noPty.ensureShell).not.toHaveBeenCalled();
+    const tmuxDown = setup({ ensureShell: async () => { throw new Error('tmux'); } });
+    expect((await post(tmuxDown.app, { profile: 'personal', cwd: '/work/app' })).status).toBe(502);
+  });
+});
+
+describe('GET /api/v1/shells', () => {
+  it('lists the running shells, and only with the token', async () => {
+    const res = await setup().app.request('/api/v1/shells', { headers: auth });
+    expect(await res.json()).toEqual({ shells: [{ name: 'term-app-ab12', startDir: '/work/app', currentDir: '/work/app/src' }] });
+    expect((await setup().app.request('/api/v1/shells')).status).toBe(401);
+    expect((await setup({ token: null }).app.request('/api/v1/shells', { headers: auth })).status).toBe(403);
+  });
+});
+
+describe('GET /api/v1/shells/:name/stream', () => {
+  it('attaches to the shell by name', async () => {
+    const { app, pty, spawn } = setup();
+    const res = await app.request('/api/v1/shells/term-app-ab12/stream?cols=100&rows=30', { headers: auth });
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    expect(spawn.mock.calls[0][1]).toEqual(['-L', 'agenthive', 'attach-session', '-t', '=term-app-ab12']);
+    pty.exit(0);
+    expect(await res.text()).toContain('event: ready');
+  });
+  it('is 404 for a shell that ended, 400 for a claude or session shell name, 401 without a token', async () => {
+    expect((await setup().app.request('/api/v1/shells/term-gone-0000/stream', { headers: auth })).status).toBe(404);
+    expect((await setup().app.request('/api/v1/shells/claude-w-1/stream', { headers: auth })).status).toBe(400);
+    expect((await setup().app.request('/api/v1/shells/shell-sess-1/stream', { headers: auth })).status).toBe(400);
+    expect((await setup().app.request('/api/v1/shells/term-app-ab12/stream')).status).toBe(401);
+  });
+});
+
+describe('POST /api/v1/shells/:name/close', () => {
+  const close = (name: string, headers: Record<string, string> = auth, deps: Partial<TerminalDeps> = {}) => {
+    const routes = setup(deps);
+    return { routes, res: routes.app.request(`/api/v1/shells/${name}/close`, { method: 'POST', headers }) };
+  };
+
+  it('kills the shell by name', async () => {
+    const { routes, res } = close('term-app-ab12');
+    expect(await (await res).json()).toEqual({ closed: true });
+    expect(routes.closeShell).toHaveBeenCalledWith('term-app-ab12');
+  });
+  it('is 404 for a shell that ended', async () => {
+    const { res } = close('term-gone-0000');
+    expect((await res).status).toBe(404);
+  });
+  it('never kills a claude or a session shell, and refuses no token or control off', async () => {
+    for (const name of ['claude-w-1', 'shell-sess-1']) {
+      const { routes, res } = close(name);
+      expect((await res).status).toBe(400);
+      expect(routes.closeShell).not.toHaveBeenCalled();
+    }
+    expect((await close('term-app-ab12', {}).res).status).toBe(401);
+    expect((await close('term-app-ab12', auth, { token: null }).res).status).toBe(403);
   });
 });
 
