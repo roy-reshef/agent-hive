@@ -22,7 +22,7 @@ vi.mock('../config', () => ({
 }));
 
 import { closeDatabase, getDatabase, initSchema, openDatabase } from '../db/index.js';
-import { listMissions, MISSION_WINDOW_MS } from './missions.js';
+import { displayPath, listMissions, MISSION_TIMELINE_MS, MISSION_WINDOW_MS } from './missions.js';
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z');
 const minutesAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
@@ -37,8 +37,8 @@ describe('listMissions', () => {
     initSchema();
     const db = getDatabase();
     const session = db.prepare(`INSERT INTO sessions (id, source, project, name, user_named, recap, recap_at, status,
-      file_path, ended_at, relationship_type, git_branch)
-      VALUES (?, 'claude-code', '/work/app', ?, ?, ?, ?, 'idle', ?, ?, ?, 'main')`);
+      file_path, ended_at, relationship_type, git_branch, cwd)
+      VALUES (?, 'claude-code', '/work/app', ?, ?, ?, ?, 'idle', ?, ?, ?, 'main', '/work/app')`);
     // Two sessions named "app": the newer one gives the facts.
     session.run('app-new', 'app', 1, 'You want the fix. Your next step: run the tests.', minutesAgo(30), personal('app-new'), minutesAgo(5), 'root');
     session.run('app-old', 'app', 1, 'An old recap.', daysAgo(2), personal('app-old'), daysAgo(2), 'root');
@@ -66,7 +66,7 @@ describe('listMissions', () => {
       VALUES ('app-new', ?, ?, ?, ?, ?, ?)`);
     call.run(2, 't1', 'Edit', 'Edit', JSON.stringify({ file_path: '/work/app/a.ts' }), 'success');
     call.run(5, 't2', 'Write', 'Edit', JSON.stringify({ file_path: '/work/app/a.ts' }), 'success');
-    call.run(6, 't3', 'Edit', 'Edit', JSON.stringify({ file_path: '/work/app/b.ts' }), 'success');
+    call.run(6, 't3', 'Edit', 'Edit', JSON.stringify({ file_path: '/work/app/src/b.ts' }), 'success');
     call.run(6, 't4', 'Edit', 'Edit', JSON.stringify({ file_path: '/work/app/failed.ts' }), 'error');
     call.run(6, 't5', 'Bash', 'Bash', JSON.stringify({ command: 'npm test' }), 'success');
   });
@@ -96,10 +96,10 @@ describe('listMissions', () => {
       lastAnswer: { text: 'All 12 tests pass.', at: minutesAgo(10) },
       turnTimes: [minutesAgo(20), minutesAgo(60)],
     });
-    // One row per file, with its last change; a failed edit and a command are no change.
+    // One row per file, with its last change, relative to the session folder; a failed edit and a command are no change.
     expect(app.edits).toEqual([
-      { path: '/work/app/b.ts', at: minutesAgo(5) },
-      { path: '/work/app/a.ts', at: minutesAgo(10) },
+      { path: 'src/b.ts', at: minutesAgo(5) },
+      { path: 'a.ts', at: minutesAgo(10) },
     ]);
   });
 
@@ -118,5 +118,73 @@ describe('listMissions', () => {
 
   it('scopes to a source', () => {
     expect(listMissions(getDatabase(), NOW, [], 'claude-code').missions).toHaveLength(2);
+  });
+});
+
+describe('displayPath', () => {
+  it('cuts the session folder, writes ~ for the home folder, and keeps other paths', () => {
+    expect(displayPath('/home/u/app/src/a.ts', '/home/u/app', '/home/u')).toBe('src/a.ts');
+    expect(displayPath('/home/u/notes/b.md', '/home/u/app', '/home/u')).toBe('~/notes/b.md');
+    expect(displayPath('/tmp/c.sql', '/home/u/app', '/home/u')).toBe('/tmp/c.sql');
+    // A folder with the same start is not the session folder.
+    expect(displayPath('/home/u/app2/d.ts', '/home/u/app', '/home/u')).toBe('~/app2/d.ts');
+    expect(displayPath('/home/u/app/e.ts', null, '/home/u')).toBe('~/app/e.ts');
+  });
+});
+
+describe('listMissions timeline', () => {
+  const dbPath = join(tmpdir(), `missions-timeline-${randomUUID()}.db`);
+
+  beforeAll(() => {
+    openDatabase({ path: dbPath });
+    initSchema();
+    const db = getDatabase();
+    const session = db.prepare(`INSERT INTO sessions (id, source, project, name, user_named, status, file_path, ended_at, relationship_type)
+      VALUES (?, 'claude-code', '/work/app', 'ship', 1, 'idle', ?, ?, 'root')`);
+    session.run('ship-new', personal('ship-new'), minutesAgo(5));
+    session.run('ship-old', personal('ship-old'), minutesAgo(200));
+
+    const message = db.prepare(`INSERT INTO messages (id, session_id, ordinal, role, content, timestamp, is_real_user_input, turn_index, has_tool_use)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    // The old session: one turn three hours ago, and one before the timeline span.
+    message.run('o0', 'ship-old', 0, 'user', 'old work', new Date(NOW - MISSION_TIMELINE_MS - 60 * 60_000).toISOString(), 1, 0, 0);
+    message.run('o1', 'ship-old', 1, 'assistant', 'done', new Date(NOW - MISSION_TIMELINE_MS - 50 * 60_000).toISOString(), 0, 0, 0);
+    message.run('o2', 'ship-old', 2, 'user', 'plan it', minutesAgo(200), 1, 1, 0);
+    message.run('o3', 'ship-old', 3, 'assistant', 'Planned.', minutesAgo(195), 0, 1, 0);
+    // The new session: your prompt starts a CI watch; the agent stops; the notice wakes it.
+    message.run('n0', 'ship-new', 0, 'user', 'push and watch CI', minutesAgo(60), 1, 0, 0);
+    message.run('n1', 'ship-new', 1, 'assistant', '', minutesAgo(59), 0, 0, 1);
+    message.run('n2', 'ship-new', 2, 'tool_result', 'started', minutesAgo(59), 0, 0, 0);
+    message.run('n3', 'ship-new', 3, 'assistant', 'Watching CI.', minutesAgo(58), 0, 0, 0);
+    message.run('n4', 'ship-new', 4, 'assistant', 'CI passed.', minutesAgo(40), 0, 0, 0);
+    // A cron fires its prompt: a user message that is not yours.
+    message.run('n5', 'ship-new', 5, 'user', 'check the deploy', minutesAgo(10), 1, 1, 0);
+    message.run('n6', 'ship-new', 6, 'assistant', 'The deploy is fine.', minutesAgo(9), 0, 1, 0);
+
+    const call = db.prepare(`INSERT INTO tool_calls (session_id, message_ordinal, tool_id, name, category, input_json, status)
+      VALUES ('ship-new', ?, ?, ?, ?, ?, 'success')`);
+    const bash = call.run(1, 'toolu_ci', 'Bash', 'Bash', JSON.stringify({ command: 'gh run watch', description: 'Watch CI', run_in_background: true })).lastInsertRowid;
+    call.run(1, 'toolu_cron', 'CronCreate', 'Other', JSON.stringify({ cron: '*/30 * * * *', prompt: 'check the deploy' }));
+    const result = db.prepare('INSERT INTO tool_result_events (tool_call_id, timestamp, content) VALUES (?, ?, ?)');
+    result.run(bash, minutesAgo(59), 'Command running in background with ID: bci1. Output is being written to: /tmp/x');
+    result.run(bash, minutesAgo(41), '<task-notification> <task-id>bci1</task-id> <status>completed</status> </task-notification>');
+  });
+
+  afterAll(() => {
+    closeDatabase();
+    rmSync(dbPath, { force: true });
+  });
+
+  it('gives the turns of all the sessions in the span, and the background jobs with their end', () => {
+    const [ship] = listMissions(getDatabase(), NOW).missions;
+    expect(ship.timeline).toEqual({
+      turns: [
+        { start: minutesAgo(200), end: minutesAgo(195), byYou: true, text: 'plan it' },
+        { start: minutesAgo(60), end: minutesAgo(58), byYou: true, text: 'push and watch CI' },
+        { start: minutesAgo(41), end: minutesAgo(40), byYou: false, text: '' },
+        { start: minutesAgo(10), end: minutesAgo(9), byYou: false, text: 'check the deploy' },
+      ],
+      jobs: [{ key: 'toolu_ci', kind: 'bash', label: 'Watch CI', start: minutesAgo(59), end: minutesAgo(41) }],
+    });
   });
 });

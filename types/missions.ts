@@ -7,6 +7,8 @@
  * up without opening every session.
  */
 
+import type { JobKind } from './hive'
+
 /** A text from the transcript and when it was written. */
 export interface MissionText {
   text: string
@@ -15,8 +17,40 @@ export interface MissionText {
 
 /** A file the session changed, and the time of its last change. */
 export interface MissionEdit {
+  /** Relative to the session folder when in it, ~/... when in the home folder, else absolute */
   path: string
   at: string
+}
+
+/**
+ * One stretch of agent work on the timeline: from the prompt (or the job
+ * notice) that started it to the last message before the agent stopped.
+ */
+export interface MissionTurn {
+  start: string
+  end: string
+  /** True when your prompt started it; false for a cron, a /loop wake-up or a job notice */
+  byYou: boolean
+  /** The prompt, cut; '' for a job notice */
+  text: string
+}
+
+/** One background job on the timeline. */
+export interface MissionJob {
+  /** The tool call id: the key of the job in the live feed while it runs */
+  key: string
+  kind: Exclude<JobKind, 'cron' | 'loop'>
+  /** Its description or command */
+  label: string
+  start: string
+  /** Its end notice, its TaskStop or its timeout; null when none is known (it runs, or it died with its session) */
+  end: string | null
+}
+
+/** The work of a mission's sessions in the last MISSION_TIMELINE_MS, oldest first. */
+export interface MissionTimeline {
+  turns: MissionTurn[]
+  jobs: MissionJob[]
 }
 
 export interface Mission {
@@ -42,6 +76,8 @@ export interface Mission {
   turnTimes: string[]
   /** The files it changed, newest change first (at most MISSION_EDIT_LIMIT) */
   edits: MissionEdit[]
+  /** The work of all its sessions in the last MISSION_TIMELINE_MS, for the Gantt */
+  timeline: MissionTimeline
 }
 
 export interface MissionsResponse {

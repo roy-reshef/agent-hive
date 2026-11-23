@@ -3,14 +3,19 @@
 /**
  * Missions page: where each mission stands, to catch up.
  *
- * WHAT: one card per mission (a session you named with /rename, see
- * lib/hive/missions): what it does now, claude's latest recap, your last
+ * WHAT: a timeline of the last hours (see MissionTimeline), then one card
+ * per mission (a session you named with /rename, see lib/hive/missions): what it does now, claude's latest recap, your last
  * prompt, the agent's last reply, and what changed since you last looked at
  * its session page. The cards that need you come first, two in a row, left
- * to right, then down. A click on the name
- * opens its terminal, or its session page when it does not run in agenthive tmux.
- * WHY every profile, whatever the header filter says: a mission waits for
- * you in any profile, so each card names its profile instead.
+ * to right, then down. A card shows one line of each fact; a pointer on it
+ * (or the keyboard focus) opens it over the cards below, with all the text,
+ * the ages and the changed files. A click anywhere on the card opens its
+ * terminal, or its session page when it does not run in agenthive tmux.
+ * WHY the header's profile filter: the page shows the profile you work in;
+ * with all profiles, each card names its profile.
+ * WHY the filter here and not in the request: the missions and the live
+ * agents stay one poll each, so a switch shows at once. The agents are
+ * matched by session id, so the feed of every profile is fine.
  * WHY no model: the facts come from the transcript (see GET /api/v1/missions).
  */
 
@@ -24,7 +29,9 @@ import { countText, isLate, missionRows, needsYouState, stateText, type MissionR
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
+import { useProfileStore } from '@/stores/profile-store'
 import type { MissionsResponse } from '@/types/missions'
+import { MissionTimeline } from './mission-timeline'
 
 /** How often the times move. They show minutes after the first minute, so 15 s is enough. */
 export const MISSIONS_TICK_MS = 15_000
@@ -57,17 +64,45 @@ function agoText(iso: string | null | undefined, nowMs: number): string {
   return iso ? `${sinceText(iso, nowMs)} ago` : ''
 }
 
-/** One fact of a card: a label, the text (a few lines), and its age. */
-function Fact({ label, text, note }: { label: string; text: string; note: string }) {
+/**
+ * One fact of a card: a label, the text, and its age.
+ * WHY more: a fact with more is in the open card only.
+ */
+function Fact({ label, text, note = '', more = false }: { label: string; text: string; note?: string; more?: boolean }) {
   return (
-    <>
+    <div className={cn('mission-fact-row', more && 'is-more')}>
       <dt className="mission-fact-label">{label}</dt>
       <dd className="mission-fact">
         <span className="mission-fact-text">{text}</span>
         {note && <span className="mission-fact-note">{note}</span>}
       </dd>
-    </>
+    </div>
   )
+}
+
+/** Most file paths in an open card. WHY: a mission you never opened can list 100. */
+export const MISSION_FILES_SHOWN = 10
+
+/**
+ * The changed files of an open card, one a line.
+ *
+ * @param paths - The changed file paths, newest first (short already, see GET /api/v1/missions)
+ */
+export function filesText(paths: readonly string[]): string {
+  const shown = paths.slice(0, MISSION_FILES_SHOWN)
+  const more = paths.length - shown.length
+  return more > 0 ? [...shown, `and ${more} more`].join('\n') : shown.join('\n')
+}
+
+/**
+ * Where a click on a mission goes: its terminal when it runs in agenthive
+ * tmux, else its session page.
+ *
+ * @param row         - The mission
+ * @param sessionHref - The session page of its newest session
+ */
+export function missionHref(row: MissionRow, sessionHref: string): string {
+  return row.agent?.pane ? terminalHref(sessionHref) : sessionHref
 }
 
 /** What changed since your last look at the session page. */
@@ -78,7 +113,13 @@ function newsText(row: MissionRow): string {
   return seenAtMs === null ? `Not opened yet: ${counts}` : `Since you last looked: ${counts}`
 }
 
-/** One mission. */
+/**
+ * One mission.
+ * WHY the slot: it keeps the card's place in the grid at the short height,
+ * so the open card covers the cards below and the page does not move.
+ * WHY the name is the link of the whole card: a link that holds the other
+ * link (Session page) is not valid HTML; the name link covers the card instead.
+ */
 function MissionCard({ row, nowMs, sessionHref }: { row: MissionRow; nowMs: number; sessionHref: string }) {
   const { mission, agent } = row
   const needsYou = needsYouState(row.state)
@@ -92,25 +133,28 @@ function MissionCard({ row, nowMs, sessionHref }: { row: MissionRow; nowMs: numb
   ].filter(Boolean).join(' · ')
 
   return (
-    <li className={cn('card mission-card', `is-${row.state}`)}>
-      <div className="mission-head">
-        <span className="mission-initials" aria-hidden="true">{agentInitials(mission.name)}</span>
-        <Link href={agent?.pane ? terminalHref(sessionHref) : sessionHref} className="mission-name">{mission.name}</Link>
-        <span className={cn('mission-state', needsYou && 'is-needs-you', isLate(row) && 'is-late')}>
-          {stateText(row)}
-          {row.waitMs !== null && ` · ${sinceText(agent?.stateSince ?? null, nowMs)}`}
-        </span>
-        <span className="mission-where">{where}</span>
-      </div>
-      <dl className="mission-facts">
-        {mission.recap && <Fact label="Recap" text={mission.recap.text} note={recapNote} />}
-        {mission.lastAsk && <Fact label="You asked" text={mission.lastAsk.text} note={agoText(mission.lastAsk.at, nowMs)} />}
-        {mission.lastAnswer && <Fact label="Last reply" text={mission.lastAnswer.text} note={agoText(mission.lastAnswer.at, nowMs)} />}
-      </dl>
-      <div className="mission-foot">
-        <span className="mission-news" title={changed.map((edit) => edit.path).join('\n') || undefined}>{newsText(row)}</span>
-        {mission.sessions > 1 && <span className="mission-sessions">{countText(mission.sessions, 'session', 'sessions')}</span>}
-        <Link href={sessionHref} className="mission-link">Session page</Link>
+    <li className="mission-slot">
+      <div className={cn('card mission-card', `is-${row.state}`)}>
+        <div className="mission-head">
+          <span className="mission-initials" aria-hidden="true">{agentInitials(mission.name)}</span>
+          <Link href={missionHref(row, sessionHref)} className="mission-name">{mission.name}</Link>
+          <span className={cn('mission-state', needsYou && 'is-needs-you', isLate(row) && 'is-late')}>
+            {stateText(row)}
+            {row.waitMs !== null && ` · ${sinceText(agent?.stateSince ?? null, nowMs)}`}
+          </span>
+          <span className="mission-where">{where}</span>
+        </div>
+        <dl className="mission-facts">
+          {mission.recap && <Fact label="Recap" text={mission.recap.text} note={recapNote} />}
+          {mission.lastAsk && <Fact label="You asked" text={mission.lastAsk.text} note={agoText(mission.lastAsk.at, nowMs)} />}
+          {mission.lastAnswer && <Fact label="Last reply" text={mission.lastAnswer.text} note={agoText(mission.lastAnswer.at, nowMs)} />}
+          {changed.length > 0 && <Fact label="Files" text={filesText(changed.map((edit) => edit.path))} more />}
+        </dl>
+        <div className="mission-foot">
+          <span className="mission-news">{newsText(row)}</span>
+          {mission.sessions > 1 && <span className="mission-sessions">{countText(mission.sessions, 'session', 'sessions')}</span>}
+          <Link href={sessionHref} className="mission-link">Session page</Link>
+        </div>
       </div>
     </li>
   )
@@ -125,7 +169,10 @@ export function MissionsPage() {
   // A new snapshot moves the times at once, so a fresh wait never shows a stale time.
   const nowMs = Math.max(tickMs, generatedAt ? Date.parse(generatedAt) : 0)
 
-  const rows = missionRows(data?.missions ?? [], agents, seen, nowMs)
+  const profile = useProfileStore((s) => s.profile)
+  const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs)
+  const rows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
+  const sessionHrefOf = (row: MissionRow) => href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)
   const needYou = rows.filter((row) => needsYouState(row.state)).length
   const working = rows.filter((row) => row.state === 'working').length
 
@@ -135,6 +182,7 @@ export function MissionsPage() {
         <h1 className="missions-title">Missions</h1>
         <span className="missions-subline">{needYou} need you · {working} working · {countText(rows.length, 'mission', 'missions')}</span>
       </div>
+      {rows.length > 0 && <MissionTimeline rows={rows} nowMs={nowMs} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} />}
       {rows.length > 0 ? (
         <ul className="missions-list" aria-label="Missions">
           {rows.map((row) => (
@@ -142,13 +190,15 @@ export function MissionsPage() {
               key={`${row.mission.profile}\n${row.mission.name}`}
               row={row}
               nowMs={nowMs}
-              sessionHref={href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)}
+              sessionHref={sessionHrefOf(row)}
             />
           ))}
         </ul>
       ) : loading ? null : (
         <div className="card missions-empty">
-          <p className="missions-empty-title">{error ? 'The missions did not load.' : 'No missions.'}</p>
+          <p className="missions-empty-title">
+            {error ? 'The missions did not load.' : profile && allRows.length > 0 ? `No missions in the ${profile} profile.` : 'No missions.'}
+          </p>
           {!error && <p className="missions-empty-note">Name a session with /rename to make it a mission.</p>}
         </div>
       )}

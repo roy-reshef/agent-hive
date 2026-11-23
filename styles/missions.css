@@ -3,7 +3,9 @@
    (left to right, then down), one in a row on a narrow window. A card: a head row
    (initials in the state color, name, state, where), the facts (recap, your
    last prompt, the last reply), and a foot row (what changed since your last
-   look, the sessions, the session page link).
+   look, the sessions, the session page link). A short card shows one line of
+   each fact; the open card (pointer or keyboard focus on it) shows all of it,
+   over the cards below.
    WHY the page scrolls by itself: the shell content area does not scroll. */
 .missions-root {
   display: flex;
@@ -13,13 +15,6 @@
   min-height: 0;
   overflow-y: auto;
   padding: 22px 24px;
-}
-
-/* WHY a max width: long lines of recap and reply text are hard to read.
-   WHY 1600px: two cards share it, so each card keeps a line you can read. */
-.missions-root > * {
-  width: 100%;
-  max-width: 1600px;
 }
 
 .missions-head {
@@ -43,30 +38,225 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The timeline (components/missions/mission-timeline.tsx): a head row (title,
+   legend, span switch), the time axis, then one lane per mission: its name and
+   a track. A bar sits at --x with the length --w (% of the track, from the data).
+   Colors: the agent's work in the accent, the work going on now in the
+   working yellow, a background job in the orange of the sidebar's job ring. */
+.mission-timeline {
+  --timeline-name: 140px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+
+  & .seg { margin-left: auto; }
+}
+
+.timeline-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+
+  & > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.timeline-axis,
+.timeline-lane {
+  display: grid;
+  grid-template-columns: var(--timeline-name) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.timeline-axis {
+  height: 18px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-lane {
+  height: 24px;
+  color: var(--foreground);
+  border-radius: 4px;
+}
+
+@media (hover: hover) {
+  .timeline-lane:hover {
+    background: var(--muted);
+  }
+}
+
+.timeline-name {
+  overflow: hidden;
+  padding-left: 4px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-track {
+  position: relative;
+  height: 100%;
+}
+
+.timeline-tick {
+  position: absolute;
+  left: var(--x);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.timeline-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--x);
+  border-left: 1px solid var(--line-soft);
+}
+
+/* WHY a min width: a turn of a few seconds is less than a pixel on an 8 h track. */
+.timeline-turn,
+.timeline-job {
+  position: absolute;
+  left: var(--x);
+  width: var(--w);
+  min-width: 3px;
+}
+
+.timeline-turn {
+  top: 5px;
+  height: 10px;
+  background: var(--accent-dim);
+  border-radius: 3px;
+
+  &.is-running { background: var(--agent-working); }
+}
+
+.timeline-job {
+  top: 18px;
+  height: 3px;
+  background: var(--agent-background);
+  border-radius: 2px;
+}
+
+/* The start mark: a dot for your prompt, a diamond for a cron, /loop or job notice. */
+.timeline-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--foreground);
+  border-radius: 50%;
+
+  &.is-self {
+    background: var(--muted-foreground);
+    border-radius: 1px;
+    transform: rotate(45deg);
+  }
+
+  .timeline-turn > & {
+    position: absolute;
+    top: 1px;
+    left: -4px;
+  }
+}
+
+.timeline-key {
+  display: inline-block;
+  width: 16px;
+  height: 8px;
+  background: var(--accent-dim);
+  border-radius: 3px;
+
+  &.is-job {
+    height: 3px;
+    background: var(--agent-background);
+  }
+}
+
+.timeline-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* WHY a fixed row height: the open card covers the cards below it, so the
+   grid does not move. The height holds the short card: the padding and border
+   (2 x 17px), the head (28px), the gaps (2 x 10px), one line of each of the
+   three facts with their gaps, and the foot (its border and padding, 9px, and
+   one line). */
 .missions-list {
+  --mission-line: 18px;
+  --mission-foot-line: 16px;
+
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: calc(2 * 17px + 28px + 2 * 10px + 3 * var(--mission-line) + 2 * 6px + 9px + var(--mission-foot-line));
   gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* The slot holds the card's place in the grid; the card lies on it. */
+.mission-slot {
+  position: relative;
+  min-width: 0;
+}
+
 .mission-card {
   --mission-ring: var(--agent-idle);
 
+  position: absolute;
+  inset: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  height: 100%;
+  overflow: hidden;
 
   &.is-question, &.is-permission, &.is-turn_done { --mission-ring: var(--agent-needs-you); }
   &.is-working { --mission-ring: var(--agent-working); }
   &.is-ended { --mission-ring: var(--border); }
 }
 
+/* The open card: as tall as its text, over the cards below.
+   WHY no (hover: hover) guard: on a touch screen the tap that opens the card
+   also opens its link. */
+.mission-card:is(:hover, :focus-within) {
+  z-index: 2;
+  height: auto;
+  min-height: 100%;
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--foreground) 18%, transparent);
+
+  & .mission-head { flex-wrap: wrap; }
+  & .mission-fact-text { -webkit-line-clamp: unset; line-clamp: none; }
+}
+
 .mission-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
 }
@@ -85,9 +275,17 @@
 }
 
 .mission-name {
+  flex: none;
   font-size: 15px;
   font-weight: 650;
   color: var(--foreground);
+
+  /* WHY: the name link covers the whole card, so a click anywhere opens it. */
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
 }
 
 @media (hover: hover) {
@@ -97,6 +295,7 @@
 }
 
 .mission-state {
+  flex: none;
   font-size: 13px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
@@ -106,6 +305,7 @@
 }
 
 .mission-where {
+  min-width: 0;
   margin-left: auto;
   overflow: hidden;
   font-size: 12px;
@@ -114,13 +314,20 @@
   white-space: nowrap;
 }
 
-/* The facts: the label in a narrow column, the text in three lines at most. */
+/* The facts: the label in a narrow column, one line of text in the short card. */
 .mission-facts {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   font-size: 13px;
+  line-height: var(--mission-line);
+}
+
+.mission-fact-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 12px;
 }
 
 .mission-fact-label {
@@ -141,8 +348,8 @@
   color: var(--foreground);
   white-space: pre-line;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
 }
 
 .mission-fact-note {
@@ -150,7 +357,12 @@
   color: var(--muted-foreground);
 }
 
-/* WHY margin-top auto: the two cards of a row are as tall as the taller one; the foot rows line up at the bottom. */
+/* The short card: no ages, no file list. */
+.mission-card:not(:hover, :focus-within) :is(.mission-fact-note, .mission-fact-row.is-more) {
+  display: none;
+}
+
+/* WHY margin-top auto: a card with fewer facts keeps its foot row at the bottom. */
 .mission-foot {
   display: flex;
   margin-top: auto;
@@ -159,6 +371,7 @@
   gap: 6px 14px;
   padding-top: 8px;
   font-size: 12px;
+  line-height: var(--mission-foot-line);
   color: var(--muted-foreground);
   border-top: 1px solid var(--line-soft);
 }
@@ -168,7 +381,9 @@
   color: var(--foreground);
 }
 
+/* WHY position: it lies over the name link's cover, so it opens the session page. */
 .mission-link {
+  position: relative;
   margin-left: auto;
   color: var(--accent);
 }
@@ -180,10 +395,24 @@
   }
 }
 
-/* Very narrow window: the label above its text. */
+/* Very narrow window: the label above its text, and each card as tall as its text. */
 @media (max-width: 720px) {
-  .mission-facts {
+  .mission-timeline {
+    --timeline-name: 90px;
+  }
+
+  .missions-list {
+    grid-auto-rows: auto;
+  }
+
+  .mission-card {
+    position: static;
+    height: auto;
+  }
+
+  .mission-fact-row {
     grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 
   .mission-where {

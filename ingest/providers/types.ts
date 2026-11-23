@@ -19,6 +19,7 @@
 
 import type Database from 'better-sqlite3';
 import type { BackgroundJob, ToolFamily } from '@/types/hive';
+import type { MissionTimeline } from '@/types/missions';
 import type { TraceMessage, TraceSource } from '@/types/trace';
 import type {
   IncrementalParseDelta,
@@ -103,6 +104,8 @@ export interface LiveSignals {
   loadedSkills(db: Database.Database, sessionId: string): string[];
   /** Background jobs, crons and a pending wake-up of a session. */
   readBackground(db: Database.Database, sessionId: string, nowMs: number, processStartMs?: number): BackgroundWork;
+  /** The turns and background jobs of some sessions since a time, for the Missions timeline. */
+  readTimeline(db: Database.Database, sessionIds: readonly string[], sinceMs: number, nowMs: number): MissionTimeline;
 }
 
 export interface IngestProvider {

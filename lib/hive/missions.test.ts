@@ -15,7 +15,7 @@ const MIN = 60_000
 /** A mission with only the fields the rules read. */
 const mission = (sessionId: string, fields: Partial<Mission> = {}): Mission => ({
   name: sessionId, profile: 'personal', sessionId, project: '/work/app', branch: null, sessions: 1,
-  updatedAt: ago(0), recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [], ...fields,
+  updatedAt: ago(0), recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [], timeline: { turns: [], jobs: [] }, ...fields,
 })
 
 /** A live agent with only the fields the rules read. */

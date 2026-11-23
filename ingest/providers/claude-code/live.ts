@@ -14,7 +14,9 @@
 
 import type Database from 'better-sqlite3';
 import type { BackgroundJob } from '@/types/hive';
+import type { MissionJob, MissionTimeline } from '@/types/missions';
 import type { BackgroundWork, LiveSignals } from '../types';
+import { readTurnSpans } from './timeline';
 import { mcpServerName, toolFamily, toolInputSummary } from './tools';
 
 /** Content prefix of the system message the parser writes for a compaction. */
@@ -427,6 +429,95 @@ function readBackground(db: Database.Database, sessionId: string, nowMs: number,
   };
 }
 
+/** A background call with the time of each result, for the timeline. */
+export interface TimedBackgroundCall extends BackgroundCall {
+  /** The time of each result, in the order of results */
+  resultTimes: Array<string | null>;
+}
+
+/**
+ * The background jobs on the Missions timeline: when each started and ended.
+ *
+ * Rules: the end is the task notice that ends the job (endsJob), else its
+ * TaskStop, else the timeout of a Monitor that is not persistent once that
+ * time passed, else null: it still runs, or it died with its claude process.
+ * A job that ended before sinceMs is left out.
+ * WHY no crons: each run of a cron is a turn, and the turns show already.
+ *
+ * @param calls     - Bash, Monitor and Agent calls with their result times
+ * @param stopTimes - When each task id got a TaskStop
+ * @param sinceMs   - The start of the time span
+ * @param nowMs     - Current time
+ */
+export function jobSpans(
+  calls: readonly TimedBackgroundCall[],
+  stopTimes: ReadonlyMap<string, string>,
+  sinceMs: number,
+  nowMs: number,
+): MissionJob[] {
+  return calls.flatMap((call): MissionJob[] => {
+    const job = jobOf(call);
+    if (!job || job.kind === 'cron' || job.kind === 'loop' || !call.at) return [];
+    const ending = call.results.findIndex((text) => endsJob(call, text));
+    const timeoutMs = call.name === 'Monitor' && call.input.persistent !== true && typeof call.input.timeout_ms === 'number'
+      ? Date.parse(call.at) + call.input.timeout_ms
+      : null;
+    const end = ending >= 0 ? call.resultTimes[ending] ?? null
+      : (job.taskId ? stopTimes.get(job.taskId) : undefined)
+        ?? (timeoutMs !== null && timeoutMs < nowMs ? new Date(timeoutMs).toISOString() : null);
+    if (end !== null && Date.parse(end) < sinceMs) return [];
+    return [{ key: job.key, kind: job.kind, label: job.label, start: call.at, end }];
+  });
+}
+
+/**
+ * The turns and background jobs of some sessions since sinceMs (see
+ * readTurnSpans and jobSpans), oldest first.
+ *
+ * @param db         - Open DB
+ * @param sessionIds - The sessions
+ * @param sinceMs    - The start of the time span
+ * @param nowMs      - Current time
+ */
+function readTimeline(db: Database.Database, sessionIds: readonly string[], sinceMs: number, nowMs: number): MissionTimeline {
+  if (sessionIds.length === 0) return { turns: [], jobs: [] };
+  const marks = sessionIds.map(() => '?').join(', ');
+  // substr: the status and the task id are at the start of each result.
+  const calls = (db.prepare(`
+    SELECT tc.tool_id, tc.name, tc.input_json, m.timestamp AS at,
+      (SELECT json_group_array(json_array(r.content, r.timestamp)) FROM (
+        SELECT substr(content, 1, 600) AS content, timestamp FROM tool_result_events WHERE tool_call_id = tc.id ORDER BY id
+      ) r) AS results
+    FROM tool_calls tc
+    LEFT JOIN messages m ON m.session_id = tc.session_id AND m.ordinal = tc.message_ordinal
+    WHERE tc.session_id IN (${marks}) AND json_valid(tc.input_json) AND (
+      tc.name IN ('Monitor', 'Agent')
+      OR (tc.name = 'Bash' AND json_extract(tc.input_json, '$.run_in_background') = 1)
+    )
+    ORDER BY m.timestamp, tc.id
+  `).all(...sessionIds) as Array<{ tool_id: string; name: string; input_json: string; at: string | null; results: string }>)
+    .map((row): TimedBackgroundCall => {
+      const results = JSON.parse(row.results) as Array<[string, string | null]>;
+      return {
+        toolId: row.tool_id,
+        name: row.name,
+        input: inputOf(row.input_json),
+        at: row.at,
+        results: results.map(([text]) => text),
+        resultTimes: results.map(([, at]) => at),
+      };
+    });
+  const stops = db.prepare(`
+    SELECT json_extract(tc.input_json, '$.task_id') AS id, m.timestamp AS at FROM tool_calls tc
+    JOIN messages m ON m.session_id = tc.session_id AND m.ordinal = tc.message_ordinal
+    WHERE tc.session_id IN (${marks}) AND tc.name = 'TaskStop' AND json_valid(tc.input_json) AND m.timestamp IS NOT NULL
+  `).all(...sessionIds) as Array<{ id: unknown; at: string }>;
+  return {
+    turns: readTurnSpans(db, sessionIds, sinceMs),
+    jobs: jobSpans(calls, new Map(stops.map((stop) => [String(stop.id), stop.at])), sinceMs, nowMs),
+  };
+}
+
 /**
  * Skills loaded since the last compaction (a compaction drops their text).
  *
@@ -463,4 +554,5 @@ export const claudeLiveSignals: LiveSignals = {
   showsQuestionDialog,
   loadedSkills,
   readBackground,
+  readTimeline,
 };

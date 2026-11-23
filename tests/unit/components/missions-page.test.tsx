@@ -3,11 +3,13 @@
 /**
  * Missions page: one card per mission, the ones that need you first; each
  * card shows its state, the recap, your last prompt, the last reply and what
- * changed since your last look; the name links to the terminal; no missions
- * says how to make one.
+ * changed since your last look, with the changed files for the open card;
+ * the name links to the terminal; no missions says how to make one. Above
+ * the cards, the timeline has a lane for each mission with work in the span.
+ * The header's profile filter applies to the cards and the lanes.
  */
 
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mission } from '@/types/missions'
 
@@ -23,14 +25,17 @@ vi.mock('@/lib/agent-tools/client/polling', () => ({
   usePolledToolApi: () => missions,
 }))
 
-import { MissionsPage } from '@/components/missions/missions-page'
+import { formatClock } from '@/components/shell/header-clock'
+import { TIMELINE_SPAN_STORAGE_KEY } from '@/components/missions/mission-timeline'
+import { filesText, MISSION_FILES_SHOWN, MissionsPage } from '@/components/missions/missions-page'
 import { SEEN_STORAGE_KEY } from '@/lib/hive/seen-sessions'
+import { useProfileStore } from '@/stores/profile-store'
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 
 const mission = (sessionId: string, fields: Partial<Mission> = {}): Mission => ({
   name: sessionId, profile: 'personal', sessionId, project: '/work/app', branch: 'main', sessions: 1,
-  updatedAt: ago(1), recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [], ...fields,
+  updatedAt: ago(1), recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [], timeline: { turns: [], jobs: [] }, ...fields,
 })
 
 describe('MissionsPage', () => {
@@ -46,6 +51,7 @@ describe('MissionsPage', () => {
     missions.data = null
     missions.loading = false
     missions.error = null
+    useProfileStore.setState({ profile: null })
     window.localStorage.clear()
   })
 
@@ -65,9 +71,9 @@ describe('MissionsPage', () => {
       ],
     }
     feed.agents = [
-      { sessionId: 'build', name: 'build', project: '/work/app', state: 'tool', stateSince: ago(1) },
+      { sessionId: 'build', name: 'build', project: '/work/app', state: 'tool', stateSince: ago(1), jobs: [] },
       { sessionId: 'backlog', name: 'backlog', project: '/work/app', state: 'waiting', waitingReason: 'permission',
-        stateSince: ago(12), currentTool: { name: 'Bash' }, pane: { id: '%1', createdAt: null } },
+        stateSince: ago(12), currentTool: { name: 'Bash' }, pane: { id: '%1', createdAt: null }, jobs: [] },
     ]
     render(<MissionsPage />)
 
@@ -90,9 +96,58 @@ describe('MissionsPage', () => {
     expect(build.getByText('40 min ago · 1 prompt after it')).toBeTruthy()
     expect(build.getByText('run the tests')).toBeTruthy()
     expect(build.getByText('All 12 tests pass.')).toBeTruthy()
-    const news = build.getByText('Since you last looked: 1 prompt, 1 file changed')
-    expect(news.getAttribute('title')).toBe('/work/app/a.ts')
+    expect(build.getByText('Since you last looked: 1 prompt, 1 file changed')).toBeTruthy()
+    // The open card lists the files changed since your last look.
+    expect(build.getByText('Files')).toBeTruthy()
+    expect(build.getByText('/work/app/a.ts')).toBeTruthy()
     expect(build.getByText('3 sessions')).toBeTruthy()
+  })
+
+  it('lists the changed files, one a line, at most MISSION_FILES_SHOWN', () => {
+    expect(filesText(['src/a.ts', '~/b.md'])).toBe('src/a.ts\n~/b.md')
+    const many = Array.from({ length: MISSION_FILES_SHOWN + 3 }, (_, i) => `/work/app/f${i}.ts`)
+    const lines = filesText(many).split('\n')
+    expect(lines).toHaveLength(MISSION_FILES_SHOWN + 1)
+    expect(lines.at(-1)).toBe('and 3 more')
+  })
+
+  it('shows a timeline lane for each mission with work in the span, linked like its card', () => {
+    missions.data = {
+      missions: [
+        mission('build', { timeline: { turns: [{ start: ago(30), end: ago(20), byYou: true, text: 'fix it' }], jobs: [] } }),
+        mission('old', { timeline: { turns: [{ start: ago(600), end: ago(590), byYou: true, text: 'plan' }], jobs: [] } }),
+      ],
+    }
+    feed.agents = [{ sessionId: 'build', name: 'build', project: '/work/app', state: 'waiting', stateSince: ago(20),
+      pane: { id: '%1', createdAt: null }, jobs: [] }]
+    render(<MissionsPage />)
+
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+    // The 8 h span by default: the 10 h old work is out of it, so that mission has no lane.
+    expect(timeline.getAllByRole('link').map((lane) => lane.getAttribute('href'))).toEqual(['/claude-code/sessions/build?terminal=1'])
+    const clock = (minutes: number) => formatClock(new Date(NOW - minutes * 60_000))
+    expect(timeline.getByTitle(`${clock(30)}-${clock(20)} · You: fix it`)).toBeTruthy()
+
+    fireEvent.click(timeline.getByRole('button', { name: '24h' }))
+    expect(timeline.getAllByRole('link')).toHaveLength(2)
+    expect(window.localStorage.getItem(TIMELINE_SPAN_STORAGE_KEY)).toBe('24h')
+  })
+
+  it('shows only the missions of the profile picked in the header, in the cards and the timeline', () => {
+    const work = { turns: [{ start: ago(30), end: ago(20), byYou: true, text: 'go' }], jobs: [] }
+    missions.data = { missions: [mission('mine', { timeline: work }), mission('theirs', { profile: 'org', timeline: work })] }
+    useProfileStore.setState({ profile: 'org' })
+    render(<MissionsPage />)
+    const cards = within(screen.getByRole('list', { name: 'Missions' }))
+    expect(cards.getAllByRole('listitem').map((card) => within(card).getAllByRole('link')[0].textContent)).toEqual(['theirs'])
+    const lanes = within(screen.getByRole('region', { name: 'Timeline' })).getAllByRole('link')
+    expect(lanes.map((lane) => lane.textContent)).toEqual(['theirs'])
+    expect(screen.getByText('0 need you · 0 working · 1 mission')).toBeTruthy()
+    cleanup()
+
+    useProfileStore.setState({ profile: 'other' })
+    render(<MissionsPage />)
+    expect(screen.getByText('No missions in the other profile.')).toBeTruthy()
   })
 
   it('says how to make a mission when there is none, and when the list did not load', () => {

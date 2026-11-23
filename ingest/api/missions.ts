@@ -5,6 +5,8 @@
  * with the same name you gave (/rename) in one profile. For the newest
  * session of each: claude's latest recap, your last prompt, the agent's last
  * text reply, the start times of your prompts and the files it changed.
+ * For all its sessions: the timeline of the last MISSION_TIMELINE_MS (the
+ * turns and the background jobs, see LiveSignals.readTimeline).
  * Accepts ?source=.
  * WHY no model: these are facts from the transcript. The page counts what is
  * new since you last looked; that time lives in the browser (seen sessions).
@@ -15,6 +17,7 @@
  */
 
 import { Hono } from 'hono';
+import { homedir } from 'os';
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../db/index.js';
 import { updatedAtExpr } from './sessions.js';
@@ -33,6 +36,8 @@ export const MISSION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const MISSION_TURN_LIMIT = 200;
 /** Most changed files per mission. */
 export const MISSION_EDIT_LIMIT = 100;
+/** The span of the timeline data. WHY 24 h: the longest span the page offers. */
+export const MISSION_TIMELINE_MS = 24 * 60 * 60 * 1000;
 /** Most characters of a prompt or a reply. WHY: the card shows a few lines. */
 const TEXT_CHARS = 600;
 
@@ -43,9 +48,27 @@ interface MissionRow {
   name: string;
   git_branch: string | null;
   file_path: string;
+  cwd: string | null;
   recap: string | null;
   recap_at: string | null;
   updated_at: string | null;
+}
+
+/**
+ * A changed file's path as the card shows it.
+ *
+ * WHAT: relative to the session folder when the file is in it, ~/... when it
+ * is in the home folder, else as is.
+ * WHY: absolute paths are long and start the same; the end is what differs.
+ *
+ * @param path - The absolute path from the tool call
+ * @param cwd  - The session folder, null when unknown
+ * @param home - The home folder
+ */
+export function displayPath(path: string, cwd: string | null, home: string): string {
+  if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
+  if (home && path.startsWith(`${home}/`)) return `~/${path.slice(home.length + 1)}`;
+  return path;
 }
 
 /**
@@ -59,13 +82,14 @@ function textOf(row: { content: string; timestamp: string | null } | undefined):
 }
 
 /**
- * The facts of one mission from its newest session.
+ * The facts of one mission from its newest session, and the timeline of all its sessions.
  *
- * @param db       - Open DB
- * @param row      - The newest session
- * @param sessions - How many sessions have the mission's name
+ * @param db         - Open DB
+ * @param row        - The newest session
+ * @param sessionIds - All its sessions in the window, the newest first
+ * @param nowMs      - Current time
  */
-function buildMission(db: Database.Database, row: MissionRow, sessions: number): Mission {
+function buildMission(db: Database.Database, row: MissionRow, sessionIds: readonly string[], nowMs: number): Mission {
   const userPrompt = "role = 'user' AND is_real_user_input = 1";
   const lastAsk = db.prepare(`
     SELECT substr(content, 1, ${TEXT_CHARS}) AS content, timestamp FROM messages
@@ -89,6 +113,7 @@ function buildMission(db: Database.Database, row: MissionRow, sessions: number):
     GROUP BY path HAVING path IS NOT NULL
     ORDER BY at DESC LIMIT ?
   `).all(row.id, MISSION_EDIT_LIMIT) as MissionEdit[];
+  const home = homedir();
 
   return {
     name: row.name,
@@ -96,13 +121,14 @@ function buildMission(db: Database.Database, row: MissionRow, sessions: number):
     sessionId: row.id,
     project: row.project,
     branch: row.git_branch,
-    sessions,
+    sessions: sessionIds.length,
     updatedAt: row.updated_at,
     recap: row.recap ? { text: row.recap, at: row.recap_at } : null,
     lastAsk: textOf(lastAsk),
     lastAnswer: textOf(lastAnswer),
     turnTimes,
-    edits,
+    edits: edits.map((edit) => ({ ...edit, path: displayPath(edit.path, row.cwd, home) })),
+    timeline: signalsOf(row.source).readTimeline(db, sessionIds, nowMs - MISSION_TIMELINE_MS, nowMs),
   };
 }
 
@@ -134,7 +160,7 @@ export function listMissions(
     params.push(source);
   }
   const rows = db.prepare(`
-    SELECT s.id, s.source, s.project, s.name, s.git_branch, s.file_path, s.recap, s.recap_at,
+    SELECT s.id, s.source, s.project, s.name, s.git_branch, s.file_path, s.cwd, s.recap, s.recap_at,
       ${updatedAtExpr('s')} AS updated_at
     FROM sessions s
     WHERE ${where.join(' AND ')}
@@ -142,15 +168,15 @@ export function listMissions(
   `).all(...params) as MissionRow[];
 
   // The rows come newest first, so the first row of a name is the mission's newest session.
-  const byMission = new Map<string, { newest: MissionRow; sessions: number }>();
+  const byMission = new Map<string, { newest: MissionRow; sessionIds: string[] }>();
   for (const row of rows) {
     const key = `${profileOfPath(row.file_path) ?? ''}\n${row.name}`;
     const mission = byMission.get(key);
-    if (mission) mission.sessions++;
-    else byMission.set(key, { newest: row, sessions: 1 });
+    if (mission) mission.sessionIds.push(row.id);
+    else byMission.set(key, { newest: row, sessionIds: [row.id] });
   }
   return {
-    missions: [...byMission.values()].map(({ newest, sessions }) => buildMission(db, newest, sessions)),
+    missions: [...byMission.values()].map(({ newest, sessionIds }) => buildMission(db, newest, sessionIds, nowMs)),
     generatedAt: new Date(nowMs).toISOString(),
   };
 }
