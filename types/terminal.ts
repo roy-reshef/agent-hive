@@ -54,6 +54,8 @@ export interface ShellInfo {
   startDir: string
   /** The folder it is in now (after a cd) */
   currentDir: string
+  /** The profile it started with; missing on a shell that an older agenthive started */
+  profile?: string
 }
 
 /** GET /shells: the shells from the "+" dialog that still run, oldest first. */

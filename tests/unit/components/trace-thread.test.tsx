@@ -12,9 +12,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
+const profileMock = vi.hoisted(() => ({ profiles: [{ name: 'personal' }, { name: 'org' }] }))
+
 vi.mock('@/lib/agent-tools/client-hooks', () => ({
   useAgentTool: () => ({ toolId: 'claude-code', definition: claudeDefinition, href: (path: string) => `/claude-code${path}` }),
   useSessionTurns: () => ({ turns: [], loading: false, error: null }),
+  useProfiles: () => ({ profiles: profileMock.profiles, loading: false }),
 }))
 
 const source = { sourceType: 'claude-code', sourceFile: 'a.jsonl' } as const
@@ -143,6 +146,24 @@ describe('TraceThread', () => {
 
     const pill = screen.getByText('Live')
     expect(pill).toHaveClass('status-pill', 'is-pulsing')
+  })
+
+  // WHY: the top row tells which profile the session uses, in the color of its left bar icon.
+  it('tints the header in the color of the session profile', () => {
+    const { container } = renderThread(makeSession({ profile: 'org' }))
+    const head = container.querySelector<HTMLElement>('.trace-thread-head')!
+    expect(head).toHaveClass('has-profile')
+    expect(head.style.getPropertyValue('--profile')).toBe('var(--cat-cyan)')
+  })
+
+  it('does not tint the header with a single profile', () => {
+    profileMock.profiles = [{ name: 'personal' }]
+    try {
+      const { container } = renderThread(makeSession({ profile: 'personal' }))
+      expect(container.querySelector('.trace-thread-head')).not.toHaveClass('has-profile')
+    } finally {
+      profileMock.profiles = [{ name: 'personal' }, { name: 'org' }]
+    }
   })
 
   // WHY: most of the cost of a long session is cache reads; without them the cost looked wrong.

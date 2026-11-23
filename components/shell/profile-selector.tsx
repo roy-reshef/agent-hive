@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useAgentTool, useProfiles } from '@/lib/agent-tools/client-hooks'
 import { useProfileStore } from '@/stores/profile-store'
+import { profileColorStyle } from '@/lib/profiles/profile-color'
 
 /**
  * Sentence-case button label for a profile name ("personal" -> "Personal").
@@ -20,6 +21,8 @@ function profileLabel(name: string): string {
  * WHY hidden with fewer than 2 profiles: with one profile there is nothing to
  * choose. A saved profile that is no longer configured falls back to All, so
  * the pages never stay filtered to an empty set.
+ * WHY a color dot on each profile: it is the key to the profile colors of the
+ * left bar icons, the page top rows and the Hive bees.
  */
 export function ProfileSelector() {
   const { toolId } = useAgentTool()
@@ -39,6 +42,7 @@ export function ProfileSelector() {
     { value: null, label: 'All' },
     ...profiles.map((p) => ({ value: p.name, label: profileLabel(p.name) })),
   ]
+  const names = profiles.map((p) => p.name)
 
   return (
     <nav aria-label="Profile" className="seg">
@@ -52,6 +56,9 @@ export function ProfileSelector() {
             onClick={() => setProfile(o.value)}
             className={`seg-option${active ? ' is-active' : ''}`}
           >
+            {o.value !== null && (
+              <span className="profile-selector-dot" style={profileColorStyle(o.value, names)} aria-hidden="true" />
+            )}
             {o.label}
           </button>
         )

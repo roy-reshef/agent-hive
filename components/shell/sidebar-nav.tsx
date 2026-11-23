@@ -11,6 +11,7 @@ import { usePageAttended, useSeenSessions } from '@/lib/hive/seen-sessions'
 import { NewAgentButton } from '@/components/terminal/new-agent'
 import { EndSessionPopover } from '@/components/terminal/end-session'
 import { cn } from '@/lib/utils'
+import { useProfileNames } from '@/lib/profiles/use-profile-names'
 import { SidebarAgents } from './sidebar-agents'
 import { SidebarShells } from './sidebar-shells'
 import { PanelToggle } from './shell-panel'
@@ -56,6 +57,7 @@ function SidebarNavInner() {
   }, [activeSessionId, attended, agents, markSeen])
   // The dot counts every profile, whatever the filter says, as the Missions page does.
   const { agents: allAgents } = useAllLiveAgents(toolId)
+  const profiles = useProfileNames()
   const needYou = allAgents.filter((agent) => needsYou(agentAttention(agent, seenNow[agent.sessionId]))).length
 
   // The tab title counts the same agents, as in a chat app: "(2) AgentHive".
@@ -112,6 +114,7 @@ function SidebarNavInner() {
         sessionHref={(sessionId) => href(`/sessions/${encodeURIComponent(sessionId)}`)}
         nowMs={generatedAt ? Date.parse(generatedAt) : 0}
         onAgentMenu={(agent, label, icon) => setAgentMenu({ sessionId: agent.sessionId, label, icon })}
+        profiles={profiles}
       />
       {agentMenu && (
         <EndSessionPopover

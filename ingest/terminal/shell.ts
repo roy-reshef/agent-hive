@@ -130,6 +130,8 @@ export interface ShellTarget {
   cwd: string;
   /** The session's Claude config dir, or null */
   configDir: string | null;
+  /** The profile name, kept on the tmux session; set for a shell from the "+" dialog only */
+  profile?: string;
 }
 
 /** True when the path is a directory. */
@@ -212,6 +214,9 @@ export function removeFile(file: string): void {
  * server keeps that env as its global env, and every pane can read it.
  * WHY the pane deletes the env file: a detached new-session returns before
  * the pane reads the file. Only a failed start deletes it here.
+ * WHY the profile as a tmux option in the same command: tmux is the only
+ * record of a shell, and the left bar colors its icon by profile (see
+ * listNewShells). One command, so the list never sees the shell without it.
  *
  * @param target - Name, directory and profile of the shell
  * @param size   - Size of the first window, in cells
@@ -233,6 +238,8 @@ export async function ensureShellSession(
       'new-session', '-d', '-s', target.name, '-c', target.cwd,
       '-x', String(size.cols), '-y', String(size.rows),
       '--', 'bash', path.join(deps.repoRoot, 'scripts', 'agenthive-pane.sh'), envFile, deps.shell,
+      // "=name:" is the exact session: set-option takes a pane target, where "=name" alone fails.
+      ...(target.profile ? [';', 'set-option', '-t', `=${target.name}:`, '@agenthive_profile', target.profile] : []),
     ], env);
   } catch (error) {
     deps.removeFile(envFile);

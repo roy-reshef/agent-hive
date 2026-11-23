@@ -15,6 +15,7 @@ import Link from 'next/link'
 import { agentLabel, projectLabel, sinceText } from '@/components/hive/hive-model'
 import { formatClock } from '@/components/shell/header-clock'
 import { agentAttention, agentInitials, paneAgents, type Attention, type SeenSessions } from '@/lib/hive/attention'
+import { profileColorStyle } from '@/lib/profiles/profile-color'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
 import type { LiveAgent } from '@/types/hive'
@@ -66,10 +67,16 @@ interface SidebarAgentsProps {
   nowMs: number
   /** Right-click on an icon: the agent, its name and the icon element (for the End session menu) */
   onAgentMenu?: (agent: LiveAgent, label: string, icon: HTMLElement) => void
+  /** The configured profile names, in config order: they pick the tile color (see profileColorStyle) */
+  profiles?: readonly string[]
 }
 
-/** The agent icons; nothing when no agent runs in agenthive tmux. */
-export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowMs, onAgentMenu }: SidebarAgentsProps) {
+/**
+ * The agent icons; nothing when no agent runs in agenthive tmux.
+ * WHY the tile in the profile color: you see which profile each agent uses
+ * without a hover. The ring on the black circle keeps the state.
+ */
+export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowMs, onAgentMenu, profiles = [] }: SidebarAgentsProps) {
   const shown = paneAgents(agents)
   if (shown.length === 0) return null
 
@@ -80,6 +87,7 @@ export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowM
         const label = agentLabel(agent)
         const state = attentionText(agent, attention)
         const since = sinceText(agent.stateSince, nowMs)
+        const profileStyle = profileColorStyle(agent.profile, profiles)
         const details = [
           label,
           [projectLabel(agent.project), agent.profile].filter(Boolean).join(' · '),
@@ -91,7 +99,8 @@ export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowM
             href={terminalHref(sessionHref(agent.sessionId))}
             title={details.join('\n')}
             aria-label={`${label}: ${state}`}
-            className={cn('sidebar-nav-item sidebar-agent', `is-${attention}`, agent.sessionId === activeSessionId && 'is-active')}
+            className={cn('sidebar-nav-item sidebar-agent', `is-${attention}`, agent.sessionId === activeSessionId && 'is-active', profileStyle && 'has-profile')}
+            style={profileStyle}
             onContextMenu={onAgentMenu && ((e) => {
               e.preventDefault()
               onAgentMenu(agent, label, e.currentTarget)

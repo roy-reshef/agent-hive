@@ -21,6 +21,9 @@ import { agentInitials, sessionIdOfPath } from '@/lib/hive/attention'
 import { useNewAgentsAvailable } from '@/components/terminal/new-agent'
 import { CloseShellPopover } from '@/components/terminal/close-shell'
 import { cn } from '@/lib/utils'
+import { profileColorStyle } from '@/lib/profiles/profile-color'
+import { useProfileNames } from '@/lib/profiles/use-profile-names'
+import type { AgentToolId } from '@/lib/agent-tools/types'
 import type { ShellInfo, ShellList } from '@/types/terminal'
 
 /**
@@ -54,37 +57,55 @@ interface SidebarShellListProps {
   shellHref: (name: string) => string
   /** Right-click on an icon: the shell and the icon element (for the Close shell menu) */
   onShellMenu?: (shell: ShellInfo, icon: HTMLElement) => void
+  /** The configured profile names, in config order: they pick the tile color (see profileColorStyle) */
+  profiles?: readonly string[]
 }
 
-/** The shell icons; nothing when no shell runs. */
-export function SidebarShellList({ shells, activeName, shellHref, onShellMenu }: SidebarShellListProps) {
+/** The shell icons, on a tile in their profile color; nothing when no shell runs. */
+export function SidebarShellList({ shells, activeName, shellHref, onShellMenu, profiles = [] }: SidebarShellListProps) {
   if (shells.length === 0) return null
   return (
     <div className="sidebar-shells" role="group" aria-label="Shells">
-      {shells.map((shell) => (
-        <Link
-          key={shell.name}
-          href={shellHref(shell.name)}
-          title={`Shell\n${shell.currentDir}`}
-          aria-label={`Shell in ${shell.currentDir}`}
-          className={cn('sidebar-nav-item sidebar-shell', shell.name === activeName && 'is-active')}
-          onContextMenu={onShellMenu && ((e) => {
-            e.preventDefault()
-            onShellMenu(shell, e.currentTarget)
-          })}
-        >
-          <span className="sidebar-shell-initials" aria-hidden="true">{shellInitials(shell.startDir)}</span>
-        </Link>
-      ))}
+      {shells.map((shell) => {
+        const profileStyle = profileColorStyle(shell.profile, profiles)
+        return (
+          <Link
+            key={shell.name}
+            href={shellHref(shell.name)}
+            title={`Shell\n${shell.currentDir}`}
+            aria-label={`Shell in ${shell.currentDir}`}
+            className={cn('sidebar-nav-item sidebar-shell', shell.name === activeName && 'is-active', profileStyle && 'has-profile')}
+            style={profileStyle}
+            onContextMenu={onShellMenu && ((e) => {
+              e.preventDefault()
+              onShellMenu(shell, e.currentTarget)
+            })}
+          >
+            <span className="sidebar-shell-initials" aria-hidden="true">{shellInitials(shell.startDir)}</span>
+          </Link>
+        )
+      })}
     </div>
   )
+}
+
+/**
+ * Hook: the shells from the "+" dialog that run, read on a timer.
+ * WHY a hook: the left bar and the shell page share one poll (same URL), so
+ * the shell page gets the profile of its shell with no extra request.
+ *
+ * @param toolId - Current tool
+ */
+export function useShells(toolId: AgentToolId): ShellInfo[] {
+  return usePolledToolApi<ShellList>(toolId, '/shells', undefined, SHELLS_POLL).data?.shells ?? []
 }
 
 /** Reads the shell list on a timer, shows its icons, and the Close shell menu of a right-clicked one. */
 function PolledShells() {
   const { toolId, href } = useAgentTool()
   const pathname = usePathname()
-  const shells = usePolledToolApi<ShellList>(toolId, '/shells', undefined, SHELLS_POLL).data?.shells ?? []
+  const shells = useShells(toolId)
+  const profiles = useProfileNames()
   const [menu, setMenu] = useState<{ name: string; icon: HTMLElement } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   return (
@@ -94,6 +115,7 @@ function PolledShells() {
         activeName={sessionIdOfPath(pathname, href('/shells'))}
         shellHref={(name) => href(`/shells/${encodeURIComponent(name)}`)}
         onShellMenu={(shell, icon) => setMenu({ name: shell.name, icon })}
+        profiles={profiles}
       />
       {menu && (
         <CloseShellPopover

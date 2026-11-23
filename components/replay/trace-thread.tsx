@@ -17,6 +17,8 @@ import type { TraceSession, TraceTurn } from '@/types/trace'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { describeSessionCost, formatSessionCost } from '@/lib/session-cost'
 import { cn } from '@/lib/utils'
+import { profileColorStyle } from '@/lib/profiles/profile-color'
+import { useProfileNames } from '@/lib/profiles/use-profile-names'
 import { SessionIdCopyButton } from '@/components/ui/session-id-copy-button'
 import { ReplaySearchBar } from './replay-search-bar'
 import { TurnCard } from './turn-card'
@@ -231,10 +233,12 @@ export function TraceThread({
   const parentHref = parentSessionId ? href(`/sessions/${parentSessionId}`) : null
   const resolvedSessionId = session?.id ?? sessionId
   const visibleSessionId = session?.sourceSessionId ?? resolvedSessionId
+  // The top row in the session's profile color, as its icon in the left bar.
+  const profileStyle = profileColorStyle(session?.profile, useProfileNames())
 
   return (
     <div className="trace-thread">
-      <header className="trace-thread-head">
+      <header className={cn('trace-thread-head', profileStyle && 'has-profile')} style={profileStyle}>
         <button className="btn trace-thread-back" onClick={onBackToSessions}>
           {'‹'} Sessions
         </button>

@@ -21,7 +21,7 @@ const agent = (over: Partial<LiveAgent>): LiveAgent => ({
   outputTokensLastMinute: 0, backgroundJobs: 0, wakeAt: null, jobs: [], ...over,
 })
 
-const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null) =>
+const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null, profiles?: string[]) =>
   render(
     <SidebarAgents
       agents={agents}
@@ -29,11 +29,31 @@ const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null
       activeSessionId={activeSessionId}
       sessionHref={(id) => `/claude-code/sessions/${encodeURIComponent(id)}`}
       nowMs={NOW}
+      profiles={profiles}
     />,
   )
 
+/** The --profile color of each icon tile, in order, with its has-profile class; '' for a tile without one. */
+const iconColors = () =>
+  [...document.querySelectorAll<HTMLElement>('.sidebar-agent')].map((el) =>
+    `${el.style.getPropertyValue('--profile')}${el.classList.contains('has-profile') ? ' has-profile' : ''}`)
+
 describe('SidebarAgents', () => {
   afterEach(() => cleanup())
+
+  it('puts each icon on a tile in the color of its profile', () => {
+    renderAgents([
+      agent({ sessionId: 'a', profile: 'personal', pane: { id: '%1', createdAt: '2026-11-15T07:00:00.000Z' } }),
+      agent({ sessionId: 'b', profile: 'org', pane: { id: '%2', createdAt: '2026-11-15T08:00:00.000Z' } }),
+      agent({ sessionId: 'c', profile: undefined, pane: { id: '%3', createdAt: '2026-11-15T09:00:00.000Z' } }),
+    ], null, ['personal', 'org'])
+    expect(iconColors()).toEqual(['var(--accent) has-profile', 'var(--cat-cyan) has-profile', ''])
+  })
+
+  it('colors no tile with a single profile', () => {
+    renderAgents([agent({ pane: { id: '%1', createdAt: null } })], null, ['personal'])
+    expect(iconColors()).toEqual([''])
+  })
 
   it('shows nothing when no agent runs in agenthive tmux', () => {
     const { container } = renderAgents([agent({ pane: undefined })])

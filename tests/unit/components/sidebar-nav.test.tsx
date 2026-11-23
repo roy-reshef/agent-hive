@@ -22,6 +22,7 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
     href: (route: string) => `/claude-code${route}`,
   }),
   useAllLiveAgents: () => ({ agents: all.agents }),
+  useProfiles: () => ({ profiles: [], loading: false }),
 }))
 
 import { SidebarNav } from '@/components/shell/sidebar-nav'

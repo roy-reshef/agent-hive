@@ -1,10 +1,10 @@
 /**
- * Hive palette: which app color token each tool family, MCP server and
- * profile uses.
+ * Hive palette: which app color token each tool family and MCP server uses.
  *
  * WHY shared: the 3D scene and the legend must show the same color for a
- * server or a profile. Both read the tokens from here; the scene
- * resolves them from the page's CSS, so light and dark themes both work.
+ * server. Both read the tokens from here; the scene resolves them from the
+ * page's CSS, so light and dark themes both work. The profile colors are app
+ * wide, in lib/profiles/profile-color.ts.
  */
 
 import type { ToolFamily } from '@/types/hive'
@@ -52,30 +52,6 @@ export function serverToken(server: string): string {
   let hash = 0
   for (const char of server) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
   return SERVER_TOKENS[hash % SERVER_TOKENS.length]
-}
-
-/**
- * Bee colors of the profiles, in profile order. The first is the app accent,
- * the bee of a one-profile setup. Far-apart hues first, so two profiles
- * differ clearly. Not used: amber and orange (the honey), red (the error
- * puff), lime (the crown).
- */
-export const PROFILE_TOKENS = ['--accent', '--cat-green', '--cat-cyan', '--cat-magenta', '--cat-blue', '--cat-orchid']
-
-/**
- * Color token of a profile: the main color of its bees.
- *
- * WHY the profile order, not a hash of the name: a hash can give two
- * profiles the same color; the order gives the first six profiles six colors.
- * A profile that is not in the list (the list is still loading) gets the
- * first color.
- *
- * @param profile  - The bee's profile name (personal, default), if known
- * @param profiles - The configured profile names, in their configured order
- */
-export function profileToken(profile: string | undefined, profiles: readonly string[]): string {
-  const index = profile === undefined ? -1 : profiles.indexOf(profile)
-  return PROFILE_TOKENS[Math.max(0, index) % PROFILE_TOKENS.length]
 }
 
 /** The bee states for the legend. */

@@ -119,9 +119,10 @@ export async function listSessionPanes(socket: string, run: RunCommand = runTmux
 
 /**
  * Tab-separated: tmux session name, its start folder, the folder of its pane
- * now, and its start time (epoch s).
+ * now, its start time (epoch s), and its profile (@agenthive_profile, set by
+ * ensureShellSession; empty when not set).
  */
-export const SHELL_LIST_FORMAT = '#{session_name}\t#{session_path}\t#{pane_current_path}\t#{session_created}';
+export const SHELL_LIST_FORMAT = '#{session_name}\t#{session_path}\t#{pane_current_path}\t#{session_created}\t#{@agenthive_profile}';
 
 /**
  * Parse `tmux list-sessions -F SHELL_LIST_FORMAT` output into the shells from
@@ -138,8 +139,8 @@ export function parseShellList(stdout: string): ShellInfo[] {
   return stdout.split('\n')
     .map((line) => line.split('\t'))
     .filter(([name]) => name !== undefined && SHELL_NAME_REGEX.test(name))
-    .map(([name, startDir = '', currentDir = '', created = '']) => ({
-      shell: { name, startDir, currentDir: currentDir || startDir },
+    .map(([name, startDir = '', currentDir = '', created = '', profile = '']) => ({
+      shell: { name, startDir, currentDir: currentDir || startDir, ...(profile && { profile }) },
       created: Number(created) || 0,
     }))
     .sort((a, b) => a.created - b.created || a.shell.name.localeCompare(b.shell.name))

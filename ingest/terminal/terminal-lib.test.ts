@@ -122,6 +122,12 @@ describe('parseShellList', () => {
       { name: 'term-web-cd34', startDir: '/w/web', currentDir: '/w/web/src' },
     ]);
   });
+  it('gives the profile that the shell started with, and none on an older shell', () => {
+    expect(parseShellList('term-app-ab12\t/w/app\t/w/app\t100\tpersonal\nterm-web-cd34\t/w/web\t/w/web\t200\t\n')).toEqual([
+      { name: 'term-app-ab12', startDir: '/w/app', currentDir: '/w/app', profile: 'personal' },
+      { name: 'term-web-cd34', startDir: '/w/web', currentDir: '/w/web' },
+    ]);
+  });
   it('uses the start folder when tmux gives no current folder', () => {
     expect(parseShellList('term-app-ab12\t/w/app\t\t100\n')).toEqual([
       { name: 'term-app-ab12', startDir: '/w/app', currentDir: '/w/app' },

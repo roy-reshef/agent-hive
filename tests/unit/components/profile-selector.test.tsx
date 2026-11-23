@@ -35,6 +35,16 @@ describe('ProfileSelector', () => {
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('shows the color of each profile as a dot, and no dot on All', () => {
+    hookMocks.useProfiles.mockReturnValue({ profiles: [{ name: 'personal' }, { name: 'org' }], loading: false })
+    render(<ProfileSelector />)
+    const dotColor = (name: string) =>
+      screen.getByRole('button', { name }).querySelector<HTMLElement>('.profile-selector-dot')?.style.getPropertyValue('--profile')
+    expect(dotColor('All')).toBeUndefined()
+    expect(dotColor('Personal')).toBe('var(--accent)')
+    expect(dotColor('Org')).toBe('var(--cat-cyan)')
+  })
+
   it('stores the chosen profile and goes back to all with All', () => {
     hookMocks.useProfiles.mockReturnValue({ profiles: [{ name: 'personal' }, { name: 'org' }], loading: false })
     render(<ProfileSelector />)

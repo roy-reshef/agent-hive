@@ -38,6 +38,21 @@ describe('SidebarShellList', () => {
     expect(links[0].getAttribute('aria-label')).toBe('Shell in /home/me/dev/agent-hive/ingest')
   })
 
+  it('puts each icon on a tile in the color of its profile, and none on a shell without one', () => {
+    render(
+      <SidebarShellList
+        shells={[{ ...SHELLS[0], profile: 'org' }, SHELLS[1]]}
+        activeName={null}
+        shellHref={(name) => `/claude-code/shells/${name}`}
+        profiles={['personal', 'org']}
+      />,
+    )
+    const [first, second] = screen.getAllByRole('link')
+    expect(first.style.getPropertyValue('--profile')).toBe('var(--cat-cyan)')
+    expect(first.classList.contains('has-profile')).toBe(true)
+    expect(second.classList.contains('has-profile')).toBe(false)
+  })
+
   it('marks the shell whose page is open', () => {
     renderShells(SHELLS, 'term-web-cd34')
     const [first, second] = screen.getAllByRole('link')

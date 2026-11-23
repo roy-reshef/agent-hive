@@ -24,7 +24,7 @@ import {
   type HiveCounts,
   type HiveEvent,
 } from './hive-model'
-import { profileToken, serverToken, STATE_LEGEND } from './hive-palette'
+import { serverToken, STATE_LEGEND } from './hive-palette'
 
 /**
  * The highest 5-hour plan usage of the shown profiles, or null.
@@ -136,7 +136,7 @@ export function HivePage() {
         </div>
 
         {toolboxOpen && (
-          <HiveToolbox counts={hud.counts} servers={hud.servers} profiles={profiles} />
+          <HiveToolbox counts={hud.counts} servers={hud.servers} />
         )}
 
         {selectedBee && (
@@ -177,11 +177,11 @@ function HudStat({ value, label, alert = false }: { value: number | string; labe
 }
 
 /**
- * Legend: MCP flowers with live counts, profile bee colors, bee states.
+ * Legend: MCP flowers with live counts, bee states.
  *
- * @param profiles - The configured profile names, in order; listed when there are two or more
+ * WHY no profile colors: the header profile picker shows them, on every page.
  */
-export function HiveToolbox({ counts, servers, profiles = [] }: { counts: HiveCounts; servers: string[]; profiles?: readonly string[] }) {
+export function HiveToolbox({ counts, servers }: { counts: HiveCounts; servers: string[] }) {
   return (
     <aside className="hive-toolbox" aria-label="Hive legend">
       <h3>Flowers (MCP servers)</h3>
@@ -198,19 +198,6 @@ export function HiveToolbox({ counts, servers, profiles = [] }: { counts: HiveCo
             )
           })}
         </ul>
-      )}
-      {profiles.length > 1 && (
-        <>
-          <h3>Profiles (bee colors)</h3>
-          <ul>
-            {profiles.map((profile) => (
-              <li key={profile}>
-                <span className="hive-vox" style={{ '--c': `var(${profileToken(profile, profiles)})` } as CSSProperties} />
-                {profile}
-              </li>
-            ))}
-          </ul>
-        </>
       )}
       <h3>Bee states</h3>
       <ul>

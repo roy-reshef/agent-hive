@@ -49,6 +49,15 @@
   --agent-working: oklch(var(--cat-l) 0.15 95);
   --agent-background: oklch(var(--cat-l) 0.16 60);
   --agent-idle: var(--cat-green);
+  /* Profile colors (lib/profiles/profile-color.ts): how much of the profile color fills the
+     tile of a sidebar icon, and tints the top row of a session or shell page; and the black
+     core of a sidebar icon on a profile tile, with white initials.
+     WHY stronger in dark mode: the light palette color over the dark page gives a muddy
+     grey at the light mode share, and violet and cyan look the same. */
+  --profile-fill: 35%;
+  --profile-tint: 16%;
+  --profile-core: oklch(0 0 0);
+  --profile-core-foreground: oklch(1 0 0);
   --radius: 0.625rem;
 }
 
@@ -71,6 +80,8 @@
     /* Error uses --destructive directly, no separate token */
     --ring: oklch(0.74 0.17 298);
     --cat-l: 0.78;
+    --profile-fill: 60%;
+    --profile-tint: 30%;
   }
 }
 

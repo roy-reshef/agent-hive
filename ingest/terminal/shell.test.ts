@@ -163,6 +163,12 @@ describe('ensureShellSession', () => {
     expect(removed).toEqual([]);
   });
 
+  it('keeps the profile of a shell from the "+" dialog on its tmux session, in the same command', async () => {
+    const { d, calls } = deps({ running: [false] });
+    await ensureShellSession({ ...target, name: 'term-app-ab12', profile: 'personal' }, size, d);
+    expect(calls[1].args.slice(-6)).toEqual([';', 'set-option', '-t', '=term-app-ab12:', '@agenthive_profile', 'personal']);
+  });
+
   it('accepts a shell that another view started at the same time', async () => {
     const { d, removed } = deps({ running: [false, true], failNew: true });
     await expect(ensureShellSession(target, size, d)).resolves.toBeUndefined();

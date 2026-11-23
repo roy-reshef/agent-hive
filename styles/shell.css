@@ -108,6 +108,19 @@
   gap: 8px;
 }
 
+/* Profile picker dot (profile-selector.tsx): the color of each profile, app wide.
+   WHY a ring in the card color: the pressed segment is filled with the accent,
+   which is the color of the first profile. */
+.profile-selector-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background-color: var(--profile, transparent);
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+
 /* Plan usage pill (plan-usage.tsx): the .seg look, but read-only parts.
    WHY no pointer or hover: the parts are numbers, not options. */
 .header-plan-part {
@@ -254,12 +267,14 @@
 }
 
 /* The agent of the open session page.
-   WHY its own mark: on a session page the Sessions item is active too, with the same
-   soft tile, so the open agent needs a stronger tile and an accent border to stand out.
+   WHY its own mark: on a session page the Sessions item is active too, with an accent
+   tile, so the open agent needs another mark to stand out.
+   WHY a border in the text color, no accent: the accent is the color of the first
+   profile, so an accent mark would hide in the fill of that profile's icons.
    WHY an inset border: the list scrolls, so a mark outside the item would be cut off. */
 .sidebar-agent.is-active {
-  background-color: color-mix(in oklch, var(--accent) 28%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--foreground);
 }
 
 .sidebar-agent-initials {
@@ -359,8 +374,8 @@
 
 /* The shell of the open shell page: the same mark as the open agent. */
 .sidebar-shell.is-active {
-  background-color: color-mix(in oklch, var(--accent) 28%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--foreground);
 }
 
 .sidebar-shell-initials {
@@ -374,6 +389,21 @@
   font-weight: 700;
   color: var(--foreground);
   box-shadow: inset 0 0 0 2px var(--muted-foreground);
+}
+
+/* Profile colors (profile-color.ts), with 2 or more profiles: the tile around an agent
+   or shell icon in its profile color, and a black core.
+   WHY a black core: the state ring and the initials stay clear on any profile color.
+   WHY after the hover and open rules: the tile keeps its color on hover and when open. */
+.sidebar-agent.has-profile,
+.sidebar-shell.has-profile {
+  background-color: color-mix(in oklch, var(--profile) var(--profile-fill), transparent);
+}
+
+.sidebar-agent.has-profile .sidebar-agent-initials,
+.sidebar-shell.has-profile .sidebar-shell-initials {
+  color: var(--profile-core-foreground);
+  background-color: var(--profile-core);
 }
 
 /* New agent (components/terminal/new-agent.tsx, dir-picker.tsx).

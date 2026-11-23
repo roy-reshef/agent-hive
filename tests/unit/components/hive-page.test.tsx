@@ -118,11 +118,10 @@ describe('HivePage', () => {
     expect(screen.queryByText('5h limit')).toBeNull()
     expect(screen.getByText('needs you: asked a question').previousSibling?.textContent).toBe('handle RES-95')
     expect(screen.getAllByText('datadog').length).toBeGreaterThan(0)
-    // The legend: no Toolbox section; the configured profiles with their bee colors.
+    // The legend: no Toolbox section, and no profile colors (the header profile picker shows them).
     const legend = screen.getByRole('complementary', { name: 'Hive legend' })
     expect(within(legend).queryByText('Toolbox')).toBeNull()
-    expect(within(legend).getByText('Profiles (bee colors)')).toBeTruthy()
-    expect(within(legend).getByText('org')).toBeTruthy()
+    expect(within(legend).queryByText('Profiles (bee colors)')).toBeNull()
     expect(screen.getByRole('button', { name: 'Legend' })).toBeTruthy()
     expect(scene.created).toBe(1)
   })

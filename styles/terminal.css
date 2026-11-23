@@ -120,6 +120,13 @@
   gap: 6px 12px;
 }
 
+/* The shell page head in the shell's profile color, as the session page header. */
+.new-agent-page-head.has-profile {
+  padding: 8px 12px;
+  border-radius: var(--r-inner);
+  background-color: color-mix(in oklch, var(--profile) var(--profile-tint), transparent);
+}
+
 .new-agent-page-title {
   font-size: 15px;
   font-weight: 700;

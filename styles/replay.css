@@ -309,6 +309,14 @@
   gap: 16px;
 }
 
+/* The header in the session's profile color (profile-color.ts), with 2 or more profiles.
+   WHY a soft tint: the row holds accent text (the cost) and colored pills that must stay readable. */
+.trace-thread-head.has-profile {
+  padding: 10px 14px;
+  border-radius: var(--r-inner);
+  background-color: color-mix(in oklch, var(--profile) var(--profile-tint), transparent);
+}
+
 .trace-thread-back {
   flex-shrink: 0;
 }

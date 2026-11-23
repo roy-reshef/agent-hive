@@ -204,7 +204,8 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
     startAgent: (target, size) => startAgentSession(target, size, { socket, repoRoot, env, run, writeEnvFile, removeFile }),
     resolveNewShell: (profile, cwd) => {
       const target = resolveDialog(profile, cwd);
-      return 'error' in target ? target : { name: newShellName(target.cwd), ...target };
+      // resolveDialog found a profile of this name, so it is a string.
+      return 'error' in target ? target : { name: newShellName(target.cwd), profile: profile as string, ...target };
     },
     listShells: () => listNewShells(socket),
     closeShell: (name) => killTmuxSession(socket, name),
