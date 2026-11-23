@@ -47,6 +47,13 @@ describe('promptBoxState', () => {
     expect(promptBoxState(screen('❯ fix the tests'))).toBe('draft');
     expect(promptBoxState(screen('❯ ', '  second line'))).toBe('draft');
   });
+  // WHY: claude 2.1.330 writes the /rename name into the top edge of the box,
+  // and every mission is a named session.
+  it('sees the box of a named session, whose top edge holds the name', () => {
+    const named = (...box: string[]) => screen(...box).replace(RULE, `${RULE} pest control ─`);
+    expect(promptBoxState(named('❯ '))).toBe('empty');
+    expect(promptBoxState(named('❯ fix the tests'))).toBe('draft');
+  });
   it('is none for a dialog, bash mode, or a box with no bottom edge', () => {
     const dialog = ['Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ''].join('\n');
     expect(promptBoxState(dialog)).toBe('none');

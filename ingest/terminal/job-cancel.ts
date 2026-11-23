@@ -41,14 +41,21 @@ export function stopRequestText(job: Pick<BackgroundJob, 'kind' | 'taskId'>): st
 /** What the bottom of a claude screen shows: an empty prompt box, one with text, or no prompt box. */
 export type PromptBox = 'empty' | 'draft' | 'none';
 
-/** A full-width rule: the top and bottom edge of claude's prompt box. */
+/** A full-width rule: the bottom edge of claude's prompt box. */
 const isRule = (line: string) => /^─{10,}$/.test(line.trimEnd());
+
+/**
+ * The top edge of claude's prompt box: a rule, which holds the session name
+ * near its right end when the session has one (/rename), as "──── machosh ─".
+ */
+const isTopEdge = (line: string) => /^─{10,}( .+ ─+)?$/.test(line.trimEnd());
 
 /**
  * Read the prompt box at the bottom of a claude screen.
  *
- * WHAT: the box is a rule, a line that starts with "❯", more lines of a long
- * draft, and a rule. The lowest such box counts. Text after "❯" is a draft.
+ * WHAT: the box is a top edge (a rule, with the session name in it for a
+ * named session), a line that starts with "❯", more lines of a long draft,
+ * and a rule. The lowest such box counts. Text after "❯" is a draft.
  * WHY "none" for a dialog: a permission or question dialog takes the place
  * of the box, and so does the "!" prompt of bash mode.
  * WHY the rule above "❯": your earlier prompts in the history also start
@@ -61,7 +68,7 @@ const isRule = (line: string) => /^─{10,}$/.test(line.trimEnd());
 export function promptBoxState(screen: string): PromptBox {
   const lines = screen.split('\n');
   for (let i = lines.length - 1; i > 0; i--) {
-    if (!lines[i].startsWith('❯') || !isRule(lines[i - 1])) continue;
+    if (!lines[i].startsWith('❯') || !isTopEdge(lines[i - 1])) continue;
     const end = lines.findIndex((line, j) => j > i && isRule(line));
     if (end === -1) return 'none';
     const text = lines.slice(i, end).join('\n').slice(1);
