@@ -77,6 +77,29 @@ describe('shellEnv', () => {
     expect(shellEnv(ingestEnv, '/h/.claude-personal', '/h').CLAUDE_CONFIG_DIR).toBe('/h/.claude-personal');
     expect(shellEnv(ingestEnv, '/h/.claude', '/h').CLAUDE_CONFIG_DIR).toBeUndefined();
   });
+  // WHY: `! make reinstall` in a claude prompt starts ingest with the vars of
+  // that claude session. A claude that gets them is a child session, and a
+  // child session saves no transcript, so the dashboard never finds it.
+  it('drops the vars of the claude session that started ingest, but keeps your claude settings', () => {
+    const fromSession = env({
+      PATH: '/usr/bin',
+      CLAUDECODE: '1',
+      CLAUDE_CODE_CHILD_SESSION: '1',
+      CLAUDE_CODE_SESSION_ID: 'fbac53a4',
+      CLAUDE_CODE_SESSION_ATTENDED: '1',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      CLAUDE_CODE_EXECPATH: '/h/.local/share/claude/versions/2.1.326',
+      CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/s',
+      CLAUDE_CODE_MESSAGING_TOKEN: 't',
+      CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS: 'fbac53a4',
+      CLAUDE_CODE_CHILD_NOTES_DIR: '/tmp/n',
+      CLAUDE_PID: '601542',
+      CLAUDE_EFFORT: 'xhigh',
+      CLAUDE_PROJECT_DIR: '/w',
+      CLAUDE_CODE_USE_BEDROCK: '1',
+    });
+    expect(shellEnv(fromSession, null, '/h')).toEqual({ PATH: '/usr/bin', CLAUDE_CODE_USE_BEDROCK: '1' });
+  });
 });
 
 describe('envFileText', () => {

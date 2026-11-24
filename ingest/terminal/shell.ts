@@ -29,6 +29,22 @@ const DROPPED_VARS = new Set([
   'CLAUDE_PROFILES', 'PORT', 'HOSTNAME', 'NODE_ENV', 'NEXT_TELEMETRY_DISABLED',
   'TMUX', 'TMUX_PANE', 'TERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'WEZTERM_PANE', 'COLUMNS', 'LINES',
 ]);
+/**
+ * Vars that a running claude session gives the commands it runs.
+ *
+ * WHY: when ingest starts from a claude prompt (`! make reinstall`), it gets
+ * them. A claude that inherits them is a child session: it saves no
+ * transcript, so the dashboard never finds it, and it gets the messaging
+ * socket and token of the other session.
+ * WHY names and not the CLAUDE_CODE_ prefix: your own claude settings, such
+ * as CLAUDE_CODE_USE_BEDROCK, use that prefix too, and the shell keeps them.
+ */
+const CLAUDE_SESSION_VARS = new Set([
+  'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_PROJECT_DIR',
+  'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED',
+  'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_MESSAGING_SOCKET',
+  'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS', 'CLAUDE_CODE_CHILD_NOTES_DIR',
+]);
 /** Prefixes of ingest's own settings, the control token among them. */
 const DROPPED_PREFIXES = ['AGENTHIVE_', 'INGEST_'];
 /** A name that bash can export. */
@@ -85,7 +101,8 @@ export function configDirOfSessionFile(filePath: string | null, profileRoots: st
 /**
  * The env of a session shell.
  *
- * Rules: drop ingest's own vars and the outer terminal's vars; set
+ * Rules: drop ingest's own vars, the outer terminal's vars and the vars of a
+ * claude session that started ingest; set
  * CLAUDE_CONFIG_DIR to the profile's config dir. For ~/.claude, and when the
  * profile is unknown, unset it: with CLAUDE_CONFIG_DIR set, claude reads
  * `.claude.json` from that dir, while the default profile keeps it in $HOME.
@@ -98,7 +115,7 @@ export function shellEnv(env: NodeJS.ProcessEnv, configDir: string | null, home:
   // The cast: Next's types make NODE_ENV a required key, and the shell must not get it.
   const out = {} as NodeJS.ProcessEnv;
   for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || DROPPED_VARS.has(name)) continue;
+    if (value === undefined || DROPPED_VARS.has(name) || CLAUDE_SESSION_VARS.has(name)) continue;
     if (DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
     out[name] = value;
   }
