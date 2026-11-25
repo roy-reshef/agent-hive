@@ -32,6 +32,10 @@ describe('agentWaits', () => {
   it('gives NaN as the start of a wait with no time', () => {
     expect(agentWaits([agent({ stateSince: null })], {})[0]).toMatchObject({ key: 's1|question|', sinceMs: NaN })
   })
+  it('gives no wait for a muted session', () => {
+    const waits = agentWaits([agent({}), agent({ sessionId: 's2' })], {}, { s1: 1 })
+    expect(waits.map((wait) => wait.agent.sessionId)).toEqual(['s2'])
+  })
 })
 
 describe('planAlerts', () => {

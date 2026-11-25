@@ -5,16 +5,19 @@
  *
  * WHAT: each icon's ring shows what its agent needs (see agentAttention):
  * red needs you, yellow spins while it works, orange has work going on
- * without you, green is idle. A "?" marks a question. A click opens its
- * session page with the terminal open.
+ * without you, green is idle. A "?" marks a question. A gray stop sign marks
+ * an agent whose notifications you turned off (lib/hive/muted-sessions.ts):
+ * its ring is never red. A click opens its session page with the terminal open.
  * WHY in the sidebar: you see every agent from any page, also while you type
  * in one agent's terminal, and you switch with one click.
  */
 
 import Link from 'next/link'
+import { OctagonMinus } from 'lucide-react'
 import { agentLabel, projectLabel, sinceText } from '@/components/hive/hive-model'
 import { formatClock } from '@/components/shell/header-clock'
 import { agentAttention, agentInitials, paneAgents, type Attention, type SeenSessions } from '@/lib/hive/attention'
+import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 import { profileColorStyle } from '@/lib/profiles/profile-color'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
@@ -59,6 +62,8 @@ function backgroundText(agent: Partial<Pick<LiveAgent, 'workers' | 'backgroundJo
 interface SidebarAgentsProps {
   agents: readonly LiveAgent[]
   seen: SeenSessions
+  /** The sessions whose notifications are off */
+  muted?: MutedSessions
   /** The session whose page is open, or null */
   activeSessionId: string | null
   /** The session page path of a session id */
@@ -76,29 +81,33 @@ interface SidebarAgentsProps {
  * WHY the tile in the profile color: you see which profile each agent uses
  * without a hover. The ring on the black circle keeps the state.
  */
-export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowMs, onAgentMenu, profiles = [] }: SidebarAgentsProps) {
+export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessionHref, nowMs, onAgentMenu, profiles = [] }: SidebarAgentsProps) {
   const shown = paneAgents(agents)
   if (shown.length === 0) return null
 
   return (
     <div className="sidebar-agents" role="group" aria-label="Agents">
       {shown.map((agent) => {
-        const attention = agentAttention(agent, seen[agent.sessionId])
+        const off = isMuted(muted, agent.sessionId)
+        const attention = agentAttention(agent, seen[agent.sessionId], off)
         const label = agentLabel(agent)
-        const state = attentionText(agent, attention)
+        // WHY the real state in the words of a muted agent: you read them only
+        // when you point at the icon, so they are no signal.
+        const state = attentionText(agent, off ? agentAttention(agent, seen[agent.sessionId]) : attention)
         const since = sinceText(agent.stateSince, nowMs)
         const profileStyle = profileColorStyle(agent.profile, profiles)
         const details = [
           label,
           [projectLabel(agent.project), agent.profile].filter(Boolean).join(' · '),
           since ? `${state} for ${since}` : state,
+          ...(off ? ['notifications off'] : []),
         ]
         return (
           <Link
             key={agent.pane.id}
             href={terminalHref(sessionHref(agent.sessionId))}
             title={details.join('\n')}
-            aria-label={`${label}: ${state}`}
+            aria-label={`${label}: ${state}${off ? ', notifications off' : ''}`}
             className={cn('sidebar-nav-item sidebar-agent', `is-${attention}`, agent.sessionId === activeSessionId && 'is-active', profileStyle && 'has-profile')}
             style={profileStyle}
             onContextMenu={onAgentMenu && ((e) => {
@@ -108,6 +117,7 @@ export function SidebarAgents({ agents, seen, activeSessionId, sessionHref, nowM
           >
             <span className="sidebar-agent-initials" aria-hidden="true">{agentInitials(label)}</span>
             {attention === 'question' && <span className="sidebar-agent-badge" aria-hidden="true">?</span>}
+            {off && <OctagonMinus className="sidebar-agent-muted" aria-hidden="true" />}
           </Link>
         )
       })}

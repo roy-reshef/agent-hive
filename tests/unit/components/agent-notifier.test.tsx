@@ -22,6 +22,7 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
 
 import { AgentNotifier } from '@/components/shell/agent-notifier'
 import { useHiveFeed } from '@/components/hive/hive-feed'
+import { setSessionMuted } from '@/lib/hive/muted-sessions'
 import type { LiveAgent } from '@/types/hive'
 
 const OPENED_MS = Date.parse('2026-11-21T10:00:00.000Z')
@@ -127,6 +128,21 @@ describe('AgentNotifier', () => {
     advance(1_000)
     setAgents([waiting(OPENED_MS + 1_000)])
     expect(FakeNotification.all).toHaveLength(0)
+  })
+
+  it('sends nothing for a muted session, and muting closes its open notification', () => {
+    window.localStorage.setItem('agenthive:notify:wait-seconds', '0')
+    render(<AgentNotifier />)
+    advance(1_000)
+    setAgents([waiting(OPENED_MS + 1_000), waiting(OPENED_MS + 1_000, { sessionId: 's2', pane: undefined })])
+    expect(FakeNotification.all).toHaveLength(2)
+    const [first] = FakeNotification.all
+
+    act(() => setSessionMuted('s1', true))
+    expect(first.close).toHaveBeenCalled()
+    setAgents([waiting(OPENED_MS + 5_000), waiting(OPENED_MS + 1_000, { sessionId: 's2', pane: undefined })])
+    advance(30_000)
+    expect(FakeNotification.all).toHaveLength(2)
   })
 
   it('sends nothing when the switch is off or the browser does not allow', () => {

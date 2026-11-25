@@ -9,6 +9,7 @@ import { formatTokens } from '@/lib/format'
 import type { LiveAgent } from '@/types/hive'
 import { unavailableHint, unavailableLabel, useTerminalAvailability } from '@/components/terminal/terminal-toggle'
 import { terminalHref } from '@/lib/terminal/terminal-link'
+import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { HiveCanvas } from './hive-canvas'
 import { useHiveFeed } from './hive-feed'
@@ -94,15 +95,16 @@ export function HivePage() {
   )
   const [toolboxOpen, setToolboxOpen] = useState(true)
   const { seen } = useSeenSessions()
+  const muted = useMutedSessions()
 
   const hud = useMemo(() => ({
-    counts: hiveCounts(model, now, seen),
+    counts: hiveCounts(model, now, seen, muted),
     events: model.events,
     servers,
     /** Each bee's agent and view, for the card. */
     bees: [...model.bees.values()].map((bee) => ({ agent: bee.agent, view: beeView(bee, now) })),
     now,
-  }), [model, now, seen, servers])
+  }), [model, now, seen, muted, servers])
 
   // The card closes when you leave the Hive, as it did when the page held the selection.
   useEffect(() => () => select(null), [select])

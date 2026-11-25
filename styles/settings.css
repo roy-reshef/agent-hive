@@ -134,8 +134,7 @@
   color: var(--accent-foreground);
 }
 
-/* On/off switch: a role="switch" button with a pill track and a knob.
-   WHAT: the knob slides right and the track fills with the accent when it is on. */
+/* On/off switch: a role="switch" button that holds the shared .switch-track (components.css). */
 .settings-switch {
   flex-shrink: 0;
   padding: 4px 2px;
@@ -146,35 +145,4 @@
 .settings-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.settings-switch-track {
-  position: relative;
-  display: block;
-  width: 30px;
-  height: 18px;
-  background: var(--surface-track);
-  border-radius: var(--r-pill);
-  transition: background-color 0.15s;
-}
-
-.settings-switch-track::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  background: var(--muted-foreground);
-  border-radius: 50%;
-  transition: transform 0.15s, background-color 0.15s;
-}
-
-.settings-switch[aria-checked="true"] .settings-switch-track {
-  background: var(--accent);
-}
-
-.settings-switch[aria-checked="true"] .settings-switch-track::after {
-  background: var(--accent-foreground);
-  transform: translateX(12px);
 }

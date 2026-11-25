@@ -9,12 +9,13 @@
  * your prompts and the files changed after your last look at the session
  * page tells you where to look, without a model.
  * WHY the same rule as the sidebar (needsYouReason): the page and the red
- * icons must agree on who needs you.
+ * icons must agree on who needs you. A muted session never needs you here.
  */
 
 import type { LiveAgent } from '@/types/hive'
 import type { Mission } from '@/types/missions'
 import { needsYouReason, type NeedsYouReason, type SeenSessions } from './attention'
+import { isMuted, type MutedSessions } from './muted-sessions'
 
 /** A wait for you at least this long shows as late. */
 export const MISSION_LATE_MS = 5 * 60_000
@@ -39,6 +40,8 @@ export interface MissionRow {
   news: { prompts: number; files: number; seenAtMs: number | null }
   /** Your prompts after claude's recap; null when there is no recap */
   promptsAfterRecap: number | null
+  /** Its notifications are off: it never waits for you here */
+  muted: boolean
 }
 
 /**
@@ -56,10 +59,11 @@ function countAfter(times: readonly string[], afterMs: number | null): number {
  *
  * @param agent    - The live agent, or null
  * @param seenAtMs - When you last looked at its session page
+ * @param muted    - Its notifications are off
  */
-export function missionState(agent: LiveAgent | null, seenAtMs: number | undefined): MissionState {
+export function missionState(agent: LiveAgent | null, seenAtMs: number | undefined, muted = false): MissionState {
   if (!agent) return 'ended'
-  const reason = needsYouReason(agent, seenAtMs)
+  const reason = needsYouReason(agent, seenAtMs, muted)
   if (reason) return reason
   return agent.state === 'waiting' ? 'idle' : 'working'
 }
@@ -76,18 +80,21 @@ export function needsYouState(state: MissionState): state is NeedsYouReason {
  * @param agents   - The live agents of every profile
  * @param seen     - When you last looked at each session page
  * @param nowMs    - The time now
+ * @param muted    - The sessions whose notifications are off
  */
 export function missionRows(
   missions: readonly Mission[],
   agents: readonly LiveAgent[],
   seen: SeenSessions,
   nowMs: number,
+  muted: MutedSessions = {},
 ): MissionRow[] {
   const bySession = new Map(agents.map((agent) => [agent.sessionId, agent]))
   const rows = missions.map((mission): MissionRow => {
     const agent = bySession.get(mission.sessionId) ?? null
     const seenAt = seen[mission.sessionId]
-    const state = missionState(agent, seenAt)
+    const rowMuted = isMuted(muted, mission.sessionId)
+    const state = missionState(agent, seenAt, rowMuted)
     const since = needsYouState(state) && agent?.stateSince ? Date.parse(agent.stateSince) : NaN
     const recapMs = mission.recap?.at ? Date.parse(mission.recap.at) : NaN
     const seenAtMs = seenAt ?? null
@@ -102,6 +109,7 @@ export function missionRows(
         seenAtMs,
       },
       promptsAfterRecap: Number.isNaN(recapMs) ? null : countAfter(mission.turnTimes, recapMs),
+      muted: rowMuted,
     }
   })
   // A stable sort: the cards that need you first, longest wait first; the rest keep their order.
@@ -117,9 +125,13 @@ export function isLate(row: MissionRow): boolean {
 /**
  * What the mission does now, in words.
  *
+ * WHY no wait in the words of a muted mission: you turned its signals off,
+ * so "waits for your next prompt" could hide a question.
+ *
  * @param row - The card
  */
 export function stateText(row: MissionRow): string {
+  if (row.muted && row.state !== 'ended') return row.state === 'working' ? 'working, notifications off' : 'notifications off'
   switch (row.state) {
     case 'question': return 'asks you a question'
     case 'permission': return `approve ${row.agent?.currentTool?.name ?? 'a tool'}`

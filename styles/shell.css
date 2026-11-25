@@ -353,6 +353,21 @@
   box-shadow: 0 0 0 2px var(--background);
 }
 
+/* Notifications off (the Notify switch of the session page): a stop sign at the place of the "?".
+   WHY gray, not red: a muted agent shows no red at all.
+   WHY a stroke in the page color: it cuts the sign from the ring, as the shadow of the "?" does,
+   and draws the bar of the sign. */
+.sidebar-agent-muted {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  width: 17px;
+  height: 17px;
+  fill: var(--muted-foreground);
+  stroke: var(--background);
+  stroke-width: 2.5;
+}
+
 /* Sidebar shells (sidebar-shells.tsx).
    WHAT: one icon per shell from the "+" dialog, under the agent icons.
    WHY a square in the mono font with a muted ring: it reads as a terminal, and it

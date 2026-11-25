@@ -12,6 +12,8 @@
  * any page, also when the tab is in the background.
  * WHY the wait key as the tag: with two dashboard tabs open, the browser
  * replaces the second notification instead of showing it twice.
+ * WHY the muted map as an input: a muted session has no waits, so a switch
+ * to off also closes its open notification.
  *
  * @module components/shell/agent-notifier
  */
@@ -21,6 +23,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { sessionIdOfPath } from '@/lib/hive/attention'
+import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { readStored as readSeenSessions, usePageAttended } from '@/lib/hive/seen-sessions'
 import { agentWaits, alertContent, endedKeys, planAlerts } from '@/lib/notifications/alerts'
 import { usePermission } from '@/lib/notifications/permission'
@@ -54,6 +57,7 @@ export function AgentNotifier() {
   const pathname = usePathname()
   const { href } = useAgentTool()
   const attended = usePageAttended()
+  const muted = useMutedSessions()
   const activeSessionId = sessionIdOfPath(pathname, href('/sessions'))
   const attendedSessionId = attended ? activeSessionId : null
 
@@ -65,7 +69,7 @@ export function AgentNotifier() {
 
   useEffect(() => {
     const nowMs = Date.now()
-    const waits = agentWaits(agents, readSeenSessions())
+    const waits = agentWaits(agents, readSeenSessions(), muted)
     for (const key of endedKeys(shown.current.keys(), waits)) {
       shown.current.get(key)?.close()
       shown.current.delete(key)
@@ -93,7 +97,7 @@ export function AgentNotifier() {
     if (plan.nextAtMs === null) return
     const timer = setTimeout(() => setDueTick((tick) => tick + 1), plan.nextAtMs - nowMs)
     return () => clearTimeout(timer)
-  }, [agents, settings, attendedSessionId, openedAtMs, dueTick, href, router])
+  }, [agents, settings, attendedSessionId, openedAtMs, dueTick, href, router, muted])
 
   return null
 }

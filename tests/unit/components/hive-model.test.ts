@@ -92,6 +92,14 @@ describe('applySnapshot', () => {
     expect(beeView(model.bees.get('s1')!, 100)).toMatchObject({ activity: 'waiting', waitingReason: 'question' })
   })
 
+  it('logs no "needs you" for a muted session, when it goes live or when it starts to wait', () => {
+    const muted = { s1: 1 }
+    let model = applySnapshot(createHiveModel(), [agent({ state: 'waiting', waitingReason: 'question' })], 0, muted)
+    model = applySnapshot(model, [agent({ state: 'thinking' })], 100, muted)
+    model = applySnapshot(model, [agent({ state: 'waiting', waitingReason: 'turn_done' })], 200, muted)
+    expect(model.events.map((e) => e.kind)).toEqual(['live', 'replied'])
+  })
+
   it('logs no "needs you" for a new session with no prompt yet, such as after /clear', () => {
     const model = applySnapshot(createHiveModel(), [agent({ state: 'waiting', waitingReason: 'new_session' })], 0)
     expect(model.events.map((e) => e.text)).toEqual(['went live'])
@@ -205,6 +213,13 @@ describe('hiveCounts', () => {
     ], 0)
     expect(hiveCounts(model, 0).needYou).toBe(2)
     expect(hiveCounts(model, 0, { d: Date.parse(ended) + 1, q: Date.parse(ended) + 1 }).needYou).toBe(1)
+  })
+  it('does not count a muted session', () => {
+    const model = applySnapshot(createHiveModel(), [
+      agent({ sessionId: 'q', state: 'waiting', waitingReason: 'question' }),
+      agent({ sessionId: 'd', state: 'waiting', waitingReason: 'turn_done' }),
+    ], 0)
+    expect(hiveCounts(model, 0, {}, { q: 1 }).needYou).toBe(1)
   })
 })
 

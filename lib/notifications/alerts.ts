@@ -13,6 +13,7 @@
 
 import { agentLabel, projectLabel } from '@/components/hive/hive-model'
 import { needsYouReason, type NeedsYouReason, type SeenSessions } from '@/lib/hive/attention'
+import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 import type { LiveAgent } from '@/types/hive'
 
 /** Why an agent needs you: the same reasons as the sidebar icons and the Missions page. */
@@ -42,14 +43,15 @@ export interface AgentWait {
 }
 
 /**
- * The waits of the live agents that need you.
+ * The waits of the live agents that need you. A muted session has none.
  *
  * @param agents - The live agents
  * @param seen   - When you last looked at each session page
+ * @param muted  - The sessions whose notifications are off
  */
-export function agentWaits(agents: readonly LiveAgent[], seen: SeenSessions): AgentWait[] {
+export function agentWaits(agents: readonly LiveAgent[], seen: SeenSessions, muted: MutedSessions = {}): AgentWait[] {
   return agents.flatMap((agent) => {
-    const reason = needsYouReason(agent, seen[agent.sessionId])
+    const reason = needsYouReason(agent, seen[agent.sessionId], isMuted(muted, agent.sessionId))
     if (!reason) return []
     const since = agent.stateSince ?? ''
     return [{ key: `${agent.sessionId}|${reason}|${since}`, reason, agent, sinceMs: since ? Date.parse(since) : NaN }]

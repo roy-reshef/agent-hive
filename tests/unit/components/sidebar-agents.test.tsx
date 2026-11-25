@@ -21,11 +21,12 @@ const agent = (over: Partial<LiveAgent>): LiveAgent => ({
   outputTokensLastMinute: 0, backgroundJobs: 0, wakeAt: null, jobs: [], ...over,
 })
 
-const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null, profiles?: string[]) =>
+const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null, profiles?: string[], muted = {}) =>
   render(
     <SidebarAgents
       agents={agents}
       seen={{}}
+      muted={muted}
       activeSessionId={activeSessionId}
       sessionHref={(id) => `/claude-code/sessions/${encodeURIComponent(id)}`}
       nowMs={NOW}
@@ -91,6 +92,31 @@ describe('SidebarAgents', () => {
     expect(done.querySelector('.sidebar-agent-badge')).toBeNull()
     expect(screen.getByLabelText('build: waiting on 1 background job').classList).toContain('is-background')
     expect(screen.getByLabelText('rest: idle, stopped by you').classList).toContain('is-idle')
+  })
+})
+
+describe('SidebarAgents: muted', () => {
+  afterEach(() => cleanup())
+
+  it('shows no red and no "?", a stop sign, and the real state in the words', () => {
+    renderAgents([
+      agent({ sessionId: 'q', name: 'ask', state: 'waiting', waitingReason: 'question', pane: { id: '%1', createdAt: null } }),
+      agent({ sessionId: 'b', name: 'build', state: 'waiting', waitingReason: 'turn_done', backgroundJobs: 1, pane: { id: '%2', createdAt: null } }),
+      agent({ sessionId: 'w', name: 'work', state: 'tool', pane: { id: '%3', createdAt: null } }),
+    ], null, undefined, { q: 1, b: 1, w: 1 })
+    const ask = screen.getByLabelText('ask: asked you a question, notifications off')
+    expect(ask.classList).toContain('is-idle')
+    expect(ask.querySelector('.sidebar-agent-badge')).toBeNull()
+    expect(ask.querySelector('.sidebar-agent-muted')).not.toBeNull()
+    expect(ask.getAttribute('title')).toBe('ask\napp · personal\nasked you a question for 3 min\nnotifications off')
+    expect(screen.getByLabelText('build: turn done, not seen, notifications off').classList).toContain('is-background')
+    expect(screen.getByLabelText('work: thinking, notifications off').classList).toContain('is-working')
+  })
+
+  it('shows no stop sign on an agent that is not muted', () => {
+    renderAgents([agent({ sessionId: 'q', state: 'waiting', waitingReason: 'question', pane: { id: '%1', createdAt: null } })], null, undefined, { other: 1 })
+    expect(document.querySelector('.sidebar-agent-muted')).toBeNull()
+    expect(document.querySelector('.sidebar-agent-badge')?.textContent).toBe('?')
   })
 })
 

@@ -95,6 +95,15 @@ describe('SidebarNav', () => {
     expect(document.title).toBe('AgentHive')
   })
 
+  it('leaves a muted session out of the dot and the tab title', () => {
+    document.title = 'AgentHive'
+    window.localStorage.setItem('agenthive:muted-sessions', JSON.stringify({ q: 1 }))
+    setAgents([{ sessionId: 'q', state: 'waiting', waitingReason: 'question' }])
+    render(<SidebarNav />)
+    expect(screen.getByRole('button', { name: 'Missions' }).querySelector('.sidebar-nav-dot')).toBeNull()
+    expect(document.title).toBe('AgentHive')
+  })
+
   it('counts the agents of every profile in the dot, also when the filter shows one profile', () => {
     useHiveFeed.setState({ agents: [] })
     all.agents = [{ sessionId: 'other', state: 'waiting', waitingReason: 'question' }]

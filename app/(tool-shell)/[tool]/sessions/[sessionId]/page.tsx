@@ -16,6 +16,7 @@ import { SessionTerminal } from '@/components/terminal/session-terminal'
 import { TerminalToggle, useTerminalAvailability } from '@/components/terminal/terminal-toggle'
 import { ShellToggle } from '@/components/terminal/shell-toggle'
 import { EndSessionButton } from '@/components/terminal/end-session'
+import { NotifySwitch } from '@/components/terminal/notify-switch'
 import { ContinueDialog } from '@/components/terminal/continue-session'
 import { projectLabel } from '@/components/hive/hive-model'
 import { NotesToggle, SessionNotes, useNotesOpen } from '@/components/notes/session-notes'
@@ -187,9 +188,10 @@ export default function SessionReplayPage({
           />
         </>)}
         <NotesToggle open={notesOpen} onToggle={() => setNotesOpen(!notesOpen)} />
-        {/* End: only while the session's claude runs in agenthive tmux. After it,
-            the page stays as a replay; the terminal and the shell close. */}
-        {terminalFeature && terminalAvailability?.available && (
+        {/* Notify and End: only while the session's claude runs in agenthive tmux.
+            After End, the page stays as a replay; the terminal and the shell close. */}
+        {terminalFeature && terminalAvailability?.available && (<>
+          <NotifySwitch sessionId={sessionId} />
           <EndSessionButton
             toolId={toolId}
             sessionId={sessionId}
@@ -199,7 +201,7 @@ export default function SessionReplayPage({
               setShellWanted(false)
             }}
           />
-        )}
+        </>)}
       </>)}
       terminal={showTerminal
         ? <SessionTerminal toolId={toolId} sessionId={sessionId} selectionRef={selectionRef} />

@@ -73,6 +73,24 @@ describe('agentAttention: work going on without you', () => {
   })
 })
 
+describe('agentAttention: muted', () => {
+  const waiting = (waitingReason: LiveAgent['waitingReason'], fields = {}) =>
+    ({ state: 'waiting', waitingReason, stateSince: ENDED, ...fields }) as const
+  it('never asks for you: a question, a permission prompt or an unseen turn is idle', () => {
+    expect(agentAttention(waiting('question'), undefined, true)).toBe('idle')
+    expect(agentAttention(waiting('permission'), undefined, true)).toBe('idle')
+    expect(agentAttention(waiting('turn_done'), undefined, true)).toBe('idle')
+  })
+  it('still shows its work: working, or background with a job', () => {
+    expect(agentAttention({ state: 'tool', stateSince: ENDED }, undefined, true)).toBe('working')
+    expect(agentAttention(waiting('question', { backgroundJobs: 1 }), undefined, true)).toBe('background')
+  })
+  it('gives no reason to need you', () => {
+    expect(needsYouReason(waiting('question'), undefined, true)).toBeNull()
+    expect(needsYouReason(waiting('turn_done'), undefined, true)).toBeNull()
+  })
+})
+
 describe('needsYou', () => {
   it('is true only for a question or an unseen turn', () => {
     expect(['working', 'question', 'unseen', 'background', 'idle'].map((a) => needsYou(a as never)))

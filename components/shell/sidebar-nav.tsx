@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 import { agentAttention, needsYou, sessionIdOfPath } from '@/lib/hive/attention'
+import { isMuted, useMutedSessions } from '@/lib/hive/muted-sessions'
 import { usePageAttended, useSeenSessions } from '@/lib/hive/seen-sessions'
 import { NewAgentButton } from '@/components/terminal/new-agent'
 import { EndSessionPopover } from '@/components/terminal/end-session'
@@ -56,9 +57,12 @@ function SidebarNavInner() {
     if (activeSessionId && attended) markSeen(activeSessionId)
   }, [activeSessionId, attended, agents, markSeen])
   // The dot counts every profile, whatever the filter says, as the Missions page does.
+  // A muted session never counts: you turned its signals off.
+  const muted = useMutedSessions()
   const { agents: allAgents } = useAllLiveAgents(toolId)
   const profiles = useProfileNames()
-  const needYou = allAgents.filter((agent) => needsYou(agentAttention(agent, seenNow[agent.sessionId]))).length
+  const needYou = allAgents.filter((agent) =>
+    needsYou(agentAttention(agent, seenNow[agent.sessionId], isMuted(muted, agent.sessionId)))).length
 
   // The tab title counts the same agents, as in a chat app: "(2) AgentHive".
   // WHY here: the nav is on every page, so the count shows from any page.
@@ -110,6 +114,7 @@ function SidebarNavInner() {
       <SidebarAgents
         agents={agents}
         seen={seenNow}
+        muted={muted}
         activeSessionId={activeSessionId}
         sessionHref={(sessionId) => href(`/sessions/${encodeURIComponent(sessionId)}`)}
         nowMs={generatedAt ? Date.parse(generatedAt) : 0}

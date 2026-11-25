@@ -5,6 +5,9 @@
  * WHY "seen": every agent that finished its turn waits for you. With many
  * agents most of them wait most of the time, so "waiting" alone tells you
  * nothing. A finished turn needs you only until you open its session page.
+ * WHY "muted": you can turn off the notifications of one session (see
+ * lib/hive/muted-sessions.ts). Then it never needs you, so every signal that
+ * reads these rules goes quiet at once.
  */
 
 import type { LiveAgent, LivePane } from '@/types/hive'
@@ -18,6 +21,7 @@ import type { LiveAgent, LivePane } from '@/types/hive'
  *   job, a subagent, or a /loop wake-up (orange)
  * - idle: a finished turn you saw, a stop you made yourself, or a new session
  *   with no prompt yet (green)
+ * A muted agent is never question or unseen: it shows as background or idle.
  */
 export type Attention = 'question' | 'unseen' | 'working' | 'background' | 'idle'
 
@@ -47,14 +51,17 @@ function turnUnseen(agent: AttentionInput, seenAtMs: number | undefined): boolea
  *
  * Order, as the ring colors: red (a question, a turn not seen), yellow
  * (working), orange (work goes on without you), green (idle).
+ * WHY muted skips red only: you turned its signals off, but the work it does
+ * still shows, so you know it runs.
  *
  * @param agent    - The live agent
  * @param seenAtMs - When you last looked at its session page; undefined when never
+ * @param muted    - Its notifications are off
  */
-export function agentAttention(agent: AttentionInput, seenAtMs: number | undefined): Attention {
+export function agentAttention(agent: AttentionInput, seenAtMs: number | undefined, muted = false): Attention {
   if (agent.state !== 'waiting') return 'working'
-  if (agent.waitingReason === 'question' || agent.waitingReason === 'permission') return 'question'
-  if (turnUnseen(agent, seenAtMs)) return 'unseen'
+  if (!muted && (agent.waitingReason === 'question' || agent.waitingReason === 'permission')) return 'question'
+  if (!muted && turnUnseen(agent, seenAtMs)) return 'unseen'
   if ((agent.backgroundJobs ?? 0) > 0 || (agent.workers ?? 0) > 0 || agent.wakeAt) return 'background'
   return 'idle'
 }
@@ -70,9 +77,10 @@ export type NeedsYouReason = 'question' | 'permission' | 'turn_done'
  *
  * @param agent    - The live agent
  * @param seenAtMs - When you last looked at its session page; undefined when never
+ * @param muted    - Its notifications are off: then null
  */
-export function needsYouReason(agent: AttentionInput, seenAtMs: number | undefined): NeedsYouReason | null {
-  const attention = agentAttention(agent, seenAtMs)
+export function needsYouReason(agent: AttentionInput, seenAtMs: number | undefined, muted = false): NeedsYouReason | null {
+  const attention = agentAttention(agent, seenAtMs, muted)
   if (attention === 'question') return agent.waitingReason === 'permission' ? 'permission' : 'question'
   return attention === 'unseen' ? 'turn_done' : null
 }

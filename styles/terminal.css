@@ -147,6 +147,17 @@
   color: var(--destructive);
 }
 
+/* Notify switch (components/terminal/notify-switch.tsx): a .btn that holds a switch track.
+   WHY muted text when off: the header shows at a glance that this session sends no signals. */
+.notify-switch-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.notify-switch[aria-checked="false"] {
+  color: var(--muted-foreground);
+}
+
 /* End session (components/terminal/end-session.tsx).
    WHAT: the End button of the session page header, and the popover of the
    button and of the sidebar icon menu.

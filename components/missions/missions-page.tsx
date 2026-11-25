@@ -26,6 +26,7 @@ import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import { agentInitials } from '@/lib/hive/attention'
 import { countText, isLate, missionRows, needsYouState, stateText, type MissionRow } from '@/lib/hive/missions'
+import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
@@ -165,12 +166,13 @@ export function MissionsPage() {
   const { agents, generatedAt } = useAllLiveAgents(toolId)
   const { data, loading, error } = usePolledToolApi<MissionsResponse>(toolId, '/missions', undefined, MISSIONS_POLL)
   const { seen } = useSeenSessions()
+  const muted = useMutedSessions()
   const tickMs = useTickingNow()
   // A new snapshot moves the times at once, so a fresh wait never shows a stale time.
   const nowMs = Math.max(tickMs, generatedAt ? Date.parse(generatedAt) : 0)
 
   const profile = useProfileStore((s) => s.profile)
-  const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs)
+  const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs, muted)
   const rows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
   const sessionHrefOf = (row: MissionRow) => href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)
   const needYou = rows.filter((row) => needsYouState(row.state)).length

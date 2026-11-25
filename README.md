@@ -51,6 +51,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 - No notification shows for the agent whose page you look at, or when you answer within the wait time (15 s by default).
 - A click opens the agent's terminal.
 - They work only while a dashboard tab is open. They are off by default: turn them on in Settings, and the browser asks for permission.
+- The Notify switch of a session page (next to End) turns off every signal of that session: no notification, no red ring, no dot, no count. Its icon shows a gray stop sign. The switch is on by default and stays in this browser.
 
 ### Live terminal
 

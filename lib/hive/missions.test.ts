@@ -73,6 +73,20 @@ describe('missionRows', () => {
     expect(never.news).toEqual({ prompts: 3, files: 2, seenAtMs: null })
   })
 
+  it('never puts a muted mission first, and marks its row as muted', () => {
+    const rows = missionRows(
+      [mission('work'), mission('quiet')],
+      [agent('work', { state: 'tool' }), agent('quiet', { waitingReason: 'question', stateSince: ago(10 * MIN) })],
+      {},
+      NOW,
+      { quiet: NOW },
+    )
+    expect(rows.map((r) => [r.mission.sessionId, r.state, r.waitMs, r.muted])).toEqual([
+      ['work', 'working', null, false],
+      ['quiet', 'idle', null, true],
+    ])
+  })
+
   it('gives no recap count without a recap time', () => {
     expect(missionRows([mission('a', { recap: { text: 'x', at: null } })], [], {}, NOW)[0].promptsAfterRecap).toBeNull()
   })
@@ -90,6 +104,13 @@ describe('isLate and stateText', () => {
     const [row] = missionRows([mission('a')], [agent('a', { waitingReason: 'permission', currentTool: { name: 'Edit' } as never })], {}, NOW)
     expect(stateText(row)).toBe('approve Edit')
     expect(stateText({ ...row, agent: null })).toBe('approve a tool')
+    expect(stateText({ ...row, state: 'ended' })).toBe('not running')
+  })
+
+  it('says "notifications off" for a muted mission, with no wait in the words', () => {
+    const [row] = missionRows([mission('a')], [agent('a', { waitingReason: 'question' })], {}, NOW, { a: NOW })
+    expect(stateText(row)).toBe('notifications off')
+    expect(stateText({ ...row, state: 'working' })).toBe('working, notifications off')
     expect(stateText({ ...row, state: 'ended' })).toBe('not running')
   })
 

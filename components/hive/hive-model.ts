@@ -18,6 +18,7 @@
 
 import type { LiveAgent, LiveState, LiveTool, LiveWorker, ToolFamily, WaitingReason } from '@/types/hive'
 import { agentAttention, needsYou, type SeenSessions } from '@/lib/hive/attention'
+import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 
 /** Shortest time a tool stays on screen. */
 export const MIN_TOOL_MS = 1200
@@ -224,12 +225,14 @@ function workerAgent(parent: LiveAgent, worker: LiveWorker): LiveAgent {
  * not replay history. A known session queues its new tools as combos
  * (AskUserQuestion is the waiting state, not an item). A session missing from
  * the snapshot goes home. Workers work the same way, with their own events.
+ * A muted session logs no "needs you" lines: they are a signal too.
  *
  * @param model  - The current model
  * @param agents - The snapshot
  * @param now    - Current time in ms
+ * @param muted  - The sessions whose notifications are off
  */
-export function applySnapshot(model: HiveModel, agents: LiveAgent[], now: number): HiveModel {
+export function applySnapshot(model: HiveModel, agents: LiveAgent[], now: number, muted: MutedSessions = {}): HiveModel {
   const bees = new Map(model.bees)
   const events: HiveEvent[] = []
   let nextEventId = model.nextEventId
@@ -258,7 +261,7 @@ export function applySnapshot(model: HiveModel, agents: LiveAgent[], now: number
       } else {
         log(agent.sessionId, who, 'live', 'went live')
         const needs = needsText(agent)
-        if (needs) log(agent.sessionId, who, 'needs', needs)
+        if (needs && !isMuted(muted, agent.sessionId)) log(agent.sessionId, who, 'needs', needs)
       }
       return
     }
@@ -280,7 +283,7 @@ export function applySnapshot(model: HiveModel, agents: LiveAgent[], now: number
     if (!isWorker) {
       if (agent.state === 'waiting' && prev.agent.state !== 'waiting') {
         const needs = needsText(agent)
-        if (needs) log(agent.sessionId, who, 'needs', needs)
+        if (needs && !isMuted(muted, agent.sessionId)) log(agent.sessionId, who, 'needs', needs)
       } else if (prev.agent.state === 'waiting' && agent.state !== 'waiting') {
         log(agent.sessionId, who, 'replied', 'you replied')
       }
@@ -409,8 +412,9 @@ export interface HiveCounts {
  * @param model - The current model
  * @param now   - Current time in ms
  * @param seen  - When each session page was last seen (see agentAttention)
+ * @param muted - The sessions whose notifications are off: they never need you
  */
-export function hiveCounts(model: HiveModel, now: number, seen: SeenSessions = {}): HiveCounts {
+export function hiveCounts(model: HiveModel, now: number, seen: SeenSessions = {}, muted: MutedSessions = {}): HiveCounts {
   const counts: HiveCounts = {
     beesOut: 0, needYou: 0, workers: 0, toolsPerMinute: 0, outputTokensPerMinute: 0, byServer: {},
   }
@@ -422,7 +426,8 @@ export function hiveCounts(model: HiveModel, now: number, seen: SeenSessions = {
     } else {
       counts.beesOut += 1
       counts.outputTokensPerMinute += bee.agent.outputTokensLastMinute
-      if (needsYou(agentAttention(bee.agent, seen[bee.agent.sessionId]))) counts.needYou += 1
+      const { sessionId } = bee.agent
+      if (needsYou(agentAttention(bee.agent, seen[sessionId], isMuted(muted, sessionId)))) counts.needYou += 1
     }
     if (view.tool?.server) counts.byServer[view.tool.server] = (counts.byServer[view.tool.server] ?? 0) + 1
   }

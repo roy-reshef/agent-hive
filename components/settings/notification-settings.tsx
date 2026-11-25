@@ -89,7 +89,7 @@ function SettingSwitch({ label, note, checked, disabled, onChange }: SettingSwit
           className="settings-switch"
           onClick={() => onChange(!checked)}
         >
-          <span className="settings-switch-track" aria-hidden="true" />
+          <span className="switch-track" aria-hidden="true" />
         </button>
       )}
     </SettingRow>

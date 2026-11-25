@@ -22,7 +22,7 @@ const clock = (minutes: number) => formatClock(new Date(NOW - minutes * MIN))
 /** A row with only the fields the rules read. */
 const row = (name: string, timeline: MissionTimeline, fields: Partial<MissionRow> = {}): MissionRow => ({
   mission: { name, timeline } as Mission, agent: null, state: 'idle', waitMs: null,
-  news: { prompts: 0, files: 0, seenAtMs: null }, promptsAfterRecap: null, ...fields,
+  news: { prompts: 0, files: 0, seenAtMs: null }, promptsAfterRecap: null, muted: false, ...fields,
 })
 
 /** The bars of a lane, rounded, without the tooltips. */

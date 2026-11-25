@@ -17,6 +17,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { useAgentTool, useLiveAgents } from '@/lib/agent-tools/client-hooks'
+import { readMuted } from '@/lib/hive/muted-sessions'
 import type { LiveAgent } from '@/types/hive'
 import { applySnapshot, createHiveModel, tickModel, type HiveModel } from './hive-model'
 
@@ -110,7 +111,7 @@ export function HiveFeed() {
     useHiveFeed.setState((state) => ({
       agents,
       generatedAt,
-      model: tickModel(applySnapshot(state.model, agents, now), now),
+      model: tickModel(applySnapshot(state.model, agents, now, readMuted()), now),
       servers: addServers(state.servers, agents),
       now,
       hudNow: now,
