@@ -15,10 +15,12 @@ import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@/lib/settings/sections'
 import { cn } from '@/lib/utils'
 import { NotificationSettings } from './notification-settings'
+import { SessionCleanupSettings } from './cleanup-settings'
 
 /** The view of each section. */
 const SECTION_VIEWS: Record<SettingsSectionId, ComponentType> = {
   notifications: NotificationSettings,
+  cleanup: SessionCleanupSettings,
 }
 
 /**

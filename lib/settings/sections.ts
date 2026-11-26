@@ -8,6 +8,7 @@
 
 export const SETTINGS_SECTIONS = [
   { id: 'notifications', title: 'Notifications' },
+  { id: 'cleanup', title: 'Session cleanup' },
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']

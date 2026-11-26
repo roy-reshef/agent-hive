@@ -1,4 +1,4 @@
-/* Settings page (components/settings/settings-page.tsx, notification-settings.tsx).
+/* Settings page (components/settings/settings-page.tsx, notification-settings.tsx, cleanup-settings.tsx).
    WHAT: the page title, then the section links on the left and the card of the
    open section on the right; a narrow window puts the links above the card.
    WHY the page scrolls by itself: the shell content area does not scroll. */
@@ -145,4 +145,50 @@
 .settings-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Session cleanup (components/settings/cleanup-settings.tsx): a days field and Save on each profile row. */
+.settings-cleanup-control {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-days {
+  width: 72px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  text-align: right;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+
+  &[aria-invalid="true"] { border-color: var(--destructive); }
+  &:disabled { opacity: 0.5; }
+}
+
+.settings-row-error {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--destructive);
+}
+
+.settings-warning {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--status-warning) 16%, transparent);
+  border-radius: var(--r-inner);
+}
+
+.settings-cleanup-note {
+  display: block;
+  padding-top: 12px;
+  margin: 0;
+  border-top: 1px solid var(--line-soft);
 }

@@ -13,6 +13,7 @@ import * as path from 'path';
 import { getDatabase } from '../db';
 import { retentionCutoffIso } from '../db/retention';
 import { isPinnedFile } from '../db/pins';
+import { indexRetentionDays } from '../config/claude-cleanup';
 import { isWithinRoot } from '../providers/jsonl-discovery';
 import { sseManager } from '../src/sse';
 import { PROVIDERS } from '../providers';
@@ -268,6 +269,8 @@ interface RetentionRule {
 /**
  * The retention rule now, or null when the config has no retention (tests
  * that mock the config).
+ * WHY the profile settings: the index keeps sessions as long as the longest
+ * cleanupPeriodDays of the profiles (config/claude-cleanup.ts).
  * WHY the pins: a pinned transcript keeps its old file time, and a rebuild of
  * the index must find it again.
  */
@@ -275,8 +278,9 @@ async function currentRetention(): Promise<RetentionRule | null> {
   const { getConfig } = await import('../config');
   const config = getConfig();
   if (!config.retentionDays) return null;
+  const days = indexRetentionDays(config.retentionDays, [...(config.profiles?.values() ?? [])].flat());
   return {
-    cutoff: retentionCutoffIso(config.retentionDays),
+    cutoff: retentionCutoffIso(days),
     // Asked only for an old file that is not indexed, so most syncs read no pin.
     isKept: (filePath) => isPinnedFile(getDatabase(), filePath),
   };

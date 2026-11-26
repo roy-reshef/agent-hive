@@ -8,7 +8,7 @@
 import * as path from 'path';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { loadConfig, DEBOUNCE_MS, RESYNC_INTERVAL_MS, STARTUP_SYNC_LIMIT, SYNC_HISTORY_LIMIT } from './config/index.js';
+import { getConfig, loadConfig, DEBOUNCE_MS, RESYNC_INTERVAL_MS, STARTUP_SYNC_LIMIT, SYNC_HISTORY_LIMIT } from './config/index.js';
 import { openDatabase, initSchema, closeDatabase, getDatabase } from './db/index.js';
 import { deleteSessionsOutsideRetention, reclaimFreeSpace, retentionCutoffIso } from './db/retention.js';
 import { sessionsRoutes } from './api/sessions.js';
@@ -20,9 +20,11 @@ import { turnsRoutes } from './api/turns.js';
 import { overviewRoutes } from './api/overview.js';
 import { notesRoutes } from './api/notes.js';
 import { createPinsRoutes, defaultPinsDeps } from './api/pins.js';
+import { createCleanupSettingsRoutes, defaultCleanupDeps } from './api/cleanup-settings.js';
 import { pinnedSessionIds } from './db/pins.js';
 import { pinCopiesDir, syncPinCopies } from './sync/pin-copies.js';
 import { profileOfPath } from './api/profiles.js';
+import { indexRetentionDays } from './config/claude-cleanup.js';
 import { eventsRoutes } from './api/routes/events.js';
 import { createTerminalRoutes, defaultTerminalDeps } from './api/terminal.js';
 import { watchPanes } from './terminal/pane-watch.js';
@@ -54,7 +56,8 @@ const profileOf = (filePath: string) => profileOfPath(filePath) ?? '';
 
 /**
  * Delete the session groups with no activity in the retention period, except
- * the sessions of pinned missions.
+ * the sessions of pinned missions. The period is the longest cleanupPeriodDays
+ * of the profiles, at least INGEST_RETENTION_DAYS (config/claude-cleanup.ts).
  *
  * WHY an SSE event: the frontend refetches its lists on session_removed, so a
  * daily run does not leave deleted sessions on screen.
@@ -64,7 +67,8 @@ const profileOf = (filePath: string) => profileOfPath(filePath) ?? '';
  */
 function applyRetention(retentionDays: number, reason: 'startup' | 'daily'): void {
   try {
-    const cutoff = retentionCutoffIso(retentionDays);
+    const days = indexRetentionDays(retentionDays, [...getConfig().profiles.values()].flat());
+    const cutoff = retentionCutoffIso(days);
     const db = getDatabase();
     const deleted = deleteSessionsOutsideRetention(db, cutoff, pinnedSessionIds(db, profileOf));
     if (deleted > 0) {
@@ -131,6 +135,7 @@ app.route('/', turnsRoutes);
 app.route('/', overviewRoutes);
 app.route('/', notesRoutes);
 app.route('/', createPinsRoutes(defaultPinsDeps()));
+app.route('/', createCleanupSettingsRoutes(defaultCleanupDeps()));
 
 // Mount SSE event routes (global + per-session streams)
 app.route('/', eventsRoutes);
