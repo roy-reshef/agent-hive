@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseClaudeSession, parseClaudeSessionAppend } from './parser';
+import { parseClaudeSession, parseClaudeSessionAppend, scheduledRunOf } from './parser';
 
 let dir: string;
 let file: string;
@@ -76,5 +76,34 @@ describe('shared Claude record loop', () => {
     expect(delta?.warnings).toEqual(['Line 2: duplicate UUID u1 skipped']);
     const full = await parseClaudeSession(file, 'p');
     expect(full.warnings).toEqual(['Line 2: Duplicate UUID u1 — skipping']);
+  });
+});
+
+describe('scheduled runs', () => {
+  /** The record claude 2.1.331 writes when a cron or a /loop wake-up fires. */
+  const fire = (uuid: string, extra: Record<string, unknown> = {}) => line({
+    uuid, type: 'system', subtype: 'scheduled_task_fire', content: 'Running scheduled task (Nov 26 10:35am)', isMeta: false,
+    timestamp: '2026-01-01T00:00:05Z', taskId: '6ffdcf28', cron: '35 10 26 11 *', prompt: 'check CI', ...extra,
+  });
+
+  it('gives each run a system message with its task id, in no turn', async () => {
+    fs.writeFileSync(file, user('u1', 'hello') + fire('f1') + fire('f2', { taskId: 'a1b2', taskKind: 'loop' }));
+    const { messages } = await parseClaudeSession(file, 'p');
+    expect(messages.slice(1).map((m) => [m.role, m.content, m.timestamp, m.turnIndex])).toEqual([
+      ['system', 'Scheduled task ran: 6ffdcf28', '2026-01-01T00:00:05Z', undefined],
+      ['system', 'Scheduled task ran: a1b2 (/loop)', '2026-01-01T00:00:05Z', undefined],
+    ]);
+  });
+
+  it('gives the same message to an append', async () => {
+    const delta = await appendAfter(user('u1', 'hello'), fire('f1'));
+    expect(delta?.requiresFullReparse).toBeUndefined();
+    expect(delta?.messages.map((m) => m.content)).toEqual(['Scheduled task ran: 6ffdcf28']);
+  });
+
+  it('reads back the task id and the /loop mark, and nothing from other text', () => {
+    expect(scheduledRunOf('Scheduled task ran: 6ffdcf28')).toEqual({ taskId: '6ffdcf28', loop: false });
+    expect(scheduledRunOf('Scheduled task ran: a1b2 (/loop)')).toEqual({ taskId: 'a1b2', loop: true });
+    expect(scheduledRunOf('Context compacted at line 3. Truncated UUIDs: ')).toBeNull();
   });
 });

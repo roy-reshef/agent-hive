@@ -42,7 +42,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 | --- | --- |
 | Header | The plan usage, the indexing status while ingest syncs, the profile filter (with 2 or more profiles, a color dot on each profile) and a clock. |
 | Left nav | Missions, Hive and Sessions. The Missions item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state as the ring: a click opens its terminal, a right-click opens the End session menu. Under those, one square icon for each shell from the "+": a click opens it, a right-click opens the Close shell menu. The "+" starts a new claude or a plain shell, in the folder and profile you pick. At the bottom: the bottom panel switch, Settings and Help. |
-| Bottom panel | Four tabs. Token usage: cost and token totals, and tokens per hour or day. Models & projects: the top models and projects by tokens or cost. Chat: the hive log. Jobs: the background jobs, crons and `/loop` wake-ups of the live sessions, each with Cancel. You can resize the panel. |
+| Bottom panel | Four tabs. Token usage: cost and token totals, and tokens per hour or day. Models & projects: the top models and projects by tokens or cost. Chat: the hive log. Jobs: the background jobs, crons and `/loop` wake-ups of the live sessions, with when each cron and `/loop` last ran, each with Cancel. You can resize the panel. |
 | Tab title | The count of agents that need you, for example "(2) AgentHive". |
 
 ### Desktop notifications

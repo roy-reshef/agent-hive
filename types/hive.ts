@@ -71,6 +71,8 @@ export interface BackgroundJob {
   recurring?: boolean;
   /** When it runs next: the /loop wake-up, or a one-shot cron (ISO) */
   nextRunAt?: string;
+  /** When a cron or the /loop last ran (ISO); absent before its first run */
+  lastRunAt?: string;
 }
 
 /** The agenthive tmux pane a live session runs in. */

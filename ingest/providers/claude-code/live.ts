@@ -16,6 +16,7 @@ import type Database from 'better-sqlite3';
 import type { BackgroundJob } from '@/types/hive';
 import type { MissionJob, MissionTimeline } from '@/types/missions';
 import type { BackgroundWork, LiveSignals } from '../types';
+import { SCHEDULED_RUN_PREFIX, scheduledRunOf } from './parser';
 import { readTurnSpans } from './timeline';
 import { mcpServerName, toolFamily, toolInputSummary } from './tools';
 
@@ -355,6 +356,39 @@ export function pendingWakeAt(
   return wakeMs + WAKE_GRACE_MS > nowMs ? new Date(wakeMs).toISOString() : null;
 }
 
+/** One run of a cron or a /loop task, from the system message the parser writes for it. */
+export interface ScheduledRun {
+  taskId: string;
+  /** A /loop task */
+  loop: boolean;
+  /** When it ran (ISO) */
+  at: string;
+}
+
+/**
+ * The jobs, each cron and the /loop with the time it last ran.
+ *
+ * Rules: a cron takes its newest run with the same task id. The /loop takes
+ * the newest /loop run that is not of one of these crons (a /loop with an
+ * interval runs as a cron). Bash, Monitor and Agent jobs run once: no last run.
+ * WHY: the Jobs tab shows that a cron or the /loop really runs, not only when
+ * it should. claude runs it late when the session is busy.
+ *
+ * @param jobs - The running jobs of a session
+ * @param runs - Its scheduled runs, oldest first
+ */
+export function withLastRuns(jobs: readonly BackgroundJob[], runs: readonly ScheduledRun[]): BackgroundJob[] {
+  const cronIds = new Set(jobs.flatMap((job) => (job.kind === 'cron' && job.taskId ? [job.taskId] : [])));
+  const newest = (match: (run: ScheduledRun) => boolean) =>
+    runs.reduce<string | undefined>((last, run) => (match(run) ? run.at : last), undefined);
+  return jobs.map((job) => {
+    const at = job.kind === 'cron' ? newest((run) => run.taskId === job.taskId)
+      : job.kind === 'loop' ? newest((run) => run.loop && !cronIds.has(run.taskId))
+      : undefined;
+    return at ? { ...job, lastRunAt: at } : job;
+  });
+}
+
 /** Parse a stored input_json; {} when it is not an object. */
 function inputOf(json: string | null): Record<string, unknown> {
   try {
@@ -368,7 +402,8 @@ function inputOf(json: string | null): Record<string, unknown> {
 /**
  * Read the work a session has going on without you: background jobs and
  * crons that still run, and a pending /loop wake-up. Rules: listRunningJobs,
- * runningBackgroundJobs and pendingWakeAt.
+ * runningBackgroundJobs and pendingWakeAt; the last run of each cron and the
+ * /loop: withLastRuns.
  *
  * WHY every Agent call: an Agent can run in the background without the
  * run_in_background flag; listRunningJobs reads its reply to tell.
@@ -422,10 +457,20 @@ function readBackground(db: Database.Database, sessionId: string, nowMs: number,
   const jobs = listRunningJobs(calls, stopped, idsOf('CronDelete', 'id'), nowMs, processStartMs);
   if (wake && wakeAt) jobs.push(loopJob(wakeInput, wake.at, wakeAt));
 
+  const runs = (db.prepare(`
+    SELECT content, timestamp AS at FROM messages
+    WHERE session_id = ? AND role = 'system' AND timestamp IS NOT NULL AND content LIKE ? || '%'
+    ORDER BY ordinal
+  `).all(sessionId, SCHEDULED_RUN_PREFIX) as Array<{ content: string; at: string }>)
+    .flatMap((row): ScheduledRun[] => {
+      const run = scheduledRunOf(row.content);
+      return run ? [{ ...run, at: row.at }] : [];
+    });
+
   return {
     backgroundJobs: runningBackgroundJobs(calls, stopped, nowMs, processStartMs),
     wakeAt,
-    jobs,
+    jobs: withLastRuns(jobs, runs),
   };
 }
 

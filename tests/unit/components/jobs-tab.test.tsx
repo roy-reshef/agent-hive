@@ -96,6 +96,18 @@ describe('JobsTab', () => {
     expect(second.disabled).toBe(true)
   })
 
+  it('shows when a cron last ran, between Started and When, and nothing for a job that runs once', () => {
+    useHiveFeed.setState({ agents: [agent({ jobs: [
+      job({}),
+      job({ key: 'toolu_2', kind: 'cron', taskId: 'c1', label: 'check', schedule: '7 * * * *', recurring: true, lastRunAt: new Date(2026, 10, 18, 9, 7).toISOString() }),
+    ] })] })
+    render(<JobsTab />)
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent).slice(3, 6)).toEqual(['Started', 'Last run', 'When'])
+    const cells = (label: string) => [...screen.getByText(label).closest('tr')!.querySelectorAll('td')].map((td) => td.textContent)
+    expect(cells('check')[4]).toBe('09:07')
+    expect(cells('make build')[4]).toBe('')
+  })
+
   it('asks first, then sends only the job key and says the stop was sent', async () => {
     fetchSpy.mockResolvedValue(Response.json({ sent: true }))
     useHiveFeed.setState({ agents: [agent({ sessionId: 's 1', jobs: [job({})] })] })

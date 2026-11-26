@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { claudeLiveSignals, jobSpans, type TimedBackgroundCall } from './live';
+import type { BackgroundJob } from '@/types/hive';
+import { claudeLiveSignals, jobSpans, withLastRuns, type ScheduledRun, type TimedBackgroundCall } from './live';
 
 describe('claudeLiveSignals.describeTool', () => {
   it('gives family, server and input summary of an MCP tool', () => {
@@ -64,5 +65,25 @@ describe('jobSpans', () => {
   it('skips a call that started no job and a call with no time', () => {
     const refused = { ...bash(20, []), results: ['Permission denied'] };
     expect(jobSpans([refused, { ...bash(20, []), at: null }], none, SINCE, NOW)).toEqual([]);
+  });
+});
+
+describe('withLastRuns', () => {
+  const at = (minute: number) => `2026-11-26T08:${String(minute).padStart(2, '0')}:00.000Z`;
+  const cron = (taskId: string): BackgroundJob => ({
+    key: `toolu_${taskId}`, kind: 'cron', taskId, label: 'check', startedAt: at(0), schedule: '7 * * * *', recurring: true,
+  });
+  const loop: BackgroundJob = { key: 'loop', kind: 'loop', label: '/loop', startedAt: at(0), nextRunAt: at(59) };
+  const bash: BackgroundJob = { key: 'toolu_b', kind: 'bash', taskId: 'b1', label: 'build', startedAt: at(0) };
+  const run = (taskId: string, minute: number, isLoop = false): ScheduledRun => ({ taskId, loop: isLoop, at: at(minute) });
+
+  it('gives a cron its newest run and the /loop its newest /loop run; a job that runs once gets none', () => {
+    const runs = [run('c1', 10), run('w1', 20, true), run('c1', 30), run('b1', 35), run('w2', 40, true)];
+    expect(withLastRuns([cron('c1'), cron('c2'), loop, bash], runs).map((job) => job.lastRunAt))
+      .toEqual([at(30), undefined, at(40), undefined]);
+  });
+
+  it('does not give the /loop the runs of a cron that is a /loop with an interval', () => {
+    expect(withLastRuns([cron('c1'), loop], [run('c1', 10, true)]).map((job) => job.lastRunAt)).toEqual([at(10), undefined]);
   });
 });

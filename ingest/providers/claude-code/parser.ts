@@ -99,6 +99,43 @@ export function claudeRecap(parsed: ClaudeJsonlLine): { text: string; at?: strin
   return text ? { text, at: parsed.timestamp } : undefined;
 }
 
+/** Content prefix of the system message the parser writes when a cron or a /loop wake-up runs. */
+export const SCHEDULED_RUN_PREFIX = 'Scheduled task ran:';
+/** That message: the prefix, the task id, and " (/loop)" for a /loop task. */
+const SCHEDULED_RUN = /^Scheduled task ran: (\S+)( \(\/loop\))?$/;
+
+/**
+ * The system message text for one run of a scheduled task, or undefined when
+ * the record is not one.
+ *
+ * WHAT: a system record with subtype scheduled_task_fire, which Claude Code
+ * writes each time a cron (CronCreate) or a /loop wake-up fires; taskKind
+ * "loop" marks a /loop. The text keeps the task id: "Scheduled task ran:
+ * 6ffdcf28", or "Scheduled task ran: 6ffdcf28 (/loop)".
+ * WHY: the Jobs tab shows when each cron and the /loop last ran. claude types
+ * the prompt of the run as a meta user message, which the parser skips, so
+ * this record is the only mark of the run.
+ *
+ * @param parsed - One JSONL record
+ */
+export function claudeScheduledRun(parsed: ClaudeJsonlLine): string | undefined {
+  const record = parsed as unknown as Record<string, unknown>;
+  if (parsed.type !== 'system' || record.subtype !== 'scheduled_task_fire') return undefined;
+  if (typeof record.taskId !== 'string' || !record.taskId) return undefined;
+  return `${SCHEDULED_RUN_PREFIX} ${record.taskId}${record.taskKind === 'loop' ? ' (/loop)' : ''}`;
+}
+
+/**
+ * The task of a message that claudeScheduledRun wrote, or null for any other text.
+ *
+ * @param content - The content of a system message
+ * @returns The task id, and true for a /loop task
+ */
+export function scheduledRunOf(content: string): { taskId: string; loop: boolean } | null {
+  const match = content.match(SCHEDULED_RUN);
+  return match ? { taskId: match[1], loop: Boolean(match[2]) } : null;
+}
+
 type ClaudeUsageRecord = NonNullable<ClaudeJsonlLine['message']>['usage'];
 
 interface TokenAccumulator {
@@ -365,7 +402,8 @@ function claudeToolResultText(content: unknown): string {
  * WHAT, in order: title, cwd and branch; drop a uuid seen before; start and
  * end time; a compact record gives a system message; session metadata and
  * relationship; background-job notifications pair with their tool call; a
- * recap sets the session's recap; an interrupt gives a system message; local commands are skipped; tool results
+ * recap sets the session's recap; a cron or /loop run gives a system message
+ * (claudeScheduledRun); an interrupt gives a system message; local commands are skipped; tool results
  * pair with their tool call (a result-only record gives a tool_result
  * message); any other message opens a turn (user) or joins it, and an
  * assistant message gives its tool calls and thinking blocks.
@@ -506,6 +544,14 @@ function consumeClaudeRecord(read: ClaudeRead, parsed: ClaudeJsonlLine, lineNum:
     read.recap = recap;
     patch.recap = recap.text;
     patch.recapAt = recap.at;
+    return;
+  }
+
+  // A cron or /loop run: a system message in no turn, as a compaction.
+  const scheduledRun = claudeScheduledRun(parsed);
+  if (scheduledRun) {
+    read.messages.push(createClaudeSystemMessage(context, read.ordinal, lineNum, scheduledRun, parsed.timestamp, read.cwd, read.gitBranch));
+    read.ordinal++;
     return;
   }
 

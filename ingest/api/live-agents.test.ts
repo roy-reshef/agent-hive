@@ -147,6 +147,23 @@ describe('listLiveAgents', () => {
     ]);
   });
 
+  it('gives each cron and the /loop the time it last ran, from the run messages of the parser', () => {
+    const db = getDatabase();
+    const message = db.prepare(`INSERT INTO messages (id, session_id, ordinal, role, content, timestamp) VALUES (?, 'org-1', ?, ?, ?, ?)`);
+    message.run('org-run-1', 1, 'system', 'Scheduled task ran: c-live', minutesAgo(1.5));
+    message.run('org-run-2', 2, 'system', 'Scheduled task ran: w-1 (/loop)', minutesAgo(1.2));
+    message.run('org-reply', 3, 'assistant', 'checked', minutesAgo(1));
+    try {
+      const result = listLiveAgents(db, NOW, 'org');
+      if (result === 'unknown') throw new Error('unexpected');
+      expect(result.agents[0].jobs.map((job) => [job.key, job.lastRunAt])).toEqual([
+        ['bg-running', undefined], ['cron-live', minutesAgo(1.5)], ['loop', minutesAgo(1.2)],
+      ]);
+    } finally {
+      db.prepare(`DELETE FROM messages WHERE id IN ('org-run-1', 'org-run-2', 'org-reply')`).run();
+    }
+  });
+
   it('drops jobs and wake-ups from before the claude process started', () => {
     const result = listLiveAgents(getDatabase(), NOW, 'org', paneMap(['org-1'], NOW - 60_000));
     if (result === 'unknown') throw new Error('unexpected');

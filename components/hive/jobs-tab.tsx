@@ -4,7 +4,9 @@
  * The Jobs tab of the bottom panel: the background jobs, crons and /loop
  * wake-ups that still run in the live sessions, each with a Cancel button.
  *
- * WHAT: reads the shared hive feed, so it adds no poll. Cancel asks first;
+ * WHAT: reads the shared hive feed, so it adds no poll. Last run: when a cron
+ * or the /loop last ran; empty before its first run and for the other jobs,
+ * which run once. Cancel asks first;
  * then the BFF has ingest type a stop request into the session's tmux pane
  * and press Enter. The row says "Stop sent" until a feed snapshot no longer
  * has the job.
@@ -132,6 +134,7 @@ export function JobsTab() {
             <th>Job</th>
             <th>Session</th>
             <th>Started</th>
+            <th>Last run</th>
             <th>When</th>
             <th aria-label="Cancel" />
           </tr>
@@ -150,6 +153,7 @@ export function JobsTab() {
                   <Link href={href(`/sessions/${encodeURIComponent(agent.sessionId)}`)}>{agentLabel(agent)}</Link>
                 </td>
                 <td className="num">{job.startedAt ? formatClock(new Date(job.startedAt)) : ''}</td>
+                <td className="num">{job.lastRunAt ? formatClock(new Date(job.lastRunAt)) : ''}</td>
                 <td className="hive-jobs-when">{jobWhen(job)}</td>
                 <td className="hive-jobs-action">
                   <div className="hive-jobs-action-row">
