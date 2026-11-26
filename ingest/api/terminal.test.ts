@@ -322,6 +322,10 @@ describe('GET /api/v1/agents/:name', () => {
     const noRow = await status('claude-w-1', { sessionKnown: () => false });
     expect(await noRow.json()).toEqual({ running: true, sessionId: 'sess-1', ready: false });
   });
+  it('gives the folder of the tagged pane, for the top bar of the New agent page', async () => {
+    const withCwd = { listPanes: async () => new Map([['sess-1', { paneId: '%1', tmuxSession: 'claude-w-1', createdAtMs: 0, previousSessionIds: [], cwd: '/work/app' }]]) };
+    expect(await (await status('claude-w-1', withCwd)).json()).toEqual({ running: true, sessionId: 'sess-1', ready: true, cwd: '/work/app' });
+  });
   it('refuses a name that is not a claude tmux session, and no token', async () => {
     expect((await status('shell-sess-1')).status).toBe(400);
     expect((await setup().app.request('/api/v1/agents/claude-w-1')).status).toBe(401);

@@ -21,6 +21,9 @@ import { overviewRoutes } from './api/overview.js';
 import { notesRoutes } from './api/notes.js';
 import { eventsRoutes } from './api/routes/events.js';
 import { createTerminalRoutes, defaultTerminalDeps } from './api/terminal.js';
+import { watchPanes } from './terminal/pane-watch.js';
+import { listSessionPanes } from './terminal/tmux.js';
+import { tmuxSocketFromEnv } from './terminal/control.js';
 import packageJson from '../package.json';
 import { createWatcher } from './src/watcher.js';
 import { createSyncScheduler } from './src/sync-scheduler.js';
@@ -38,6 +41,7 @@ import { syncPaths, syncSource, type SyncSourceType } from './sync/index.js';
 export const app = new Hono();
 let context: ServiceContext | null = null;
 let retentionTimer: ReturnType<typeof setInterval> | null = null;
+let stopPaneWatch: (() => void) | null = null;
 
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -179,6 +183,10 @@ export async function start(): Promise<void> {
     // Store context before background initialization so routes/health can answer.
     context = { config, db, server, sseManager, watcher: null, syncScheduler, syncState };
 
+    // The pages learn at once when a claude pane starts, ends or changes session.
+    const socket = tmuxSocketFromEnv();
+    stopPaneWatch = watchPanes(() => listSessionPanes(socket), () => sseManager.emit('panes_changed', {}));
+
     logger.info(`Ingest service listening on port ${config.port}`);
     logger.debug(`Health check: http://${config.host}:${config.port}/health`);
 
@@ -296,6 +304,9 @@ export async function stop(): Promise<void> {
       clearInterval(retentionTimer);
       retentionTimer = null;
     }
+
+    stopPaneWatch?.();
+    stopPaneWatch = null;
 
     if (context?.watcher) {
       logger.info('Stopping file watcher...');

@@ -185,6 +185,28 @@ describe('useIngestLiveUpdates', () => {
     window.removeEventListener(SESSION_REFRESH_EVENT, listener)
   })
 
+  it('sends the refresh event when a claude pane starts or ends (panes_changed)', async () => {
+    const listener = vi.fn()
+    window.addEventListener(SESSION_REFRESH_EVENT, listener)
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ status: 'ok', ready: true, sync: { phase: 'idle' } }),
+    })
+    function Consumer() {
+      useIngestLiveUpdates('claude-code')
+      return null
+    }
+    render(<Consumer />)
+    await act(async () => { await Promise.resolve() })
+
+    await act(async () => {
+      MockEventSource.instances[0].emit('panes_changed', {})
+      vi.advanceTimersByTime(350)
+    })
+    expect(listener).toHaveBeenCalledTimes(1)
+    window.removeEventListener(SESSION_REFRESH_EVENT, listener)
+  })
+
   it('re-sends each event of its tool as a session event, and the replay filter keeps one session', async () => {
     fetchMock.mockResolvedValue({
       ok: true,

@@ -24,11 +24,13 @@ export const SESSION_REFRESH_EVENT = 'agenthive:sessions-refresh'
 export const SSE_RECONNECTED_EVENT = 'reconnected'
 const LIVE_REFRESH_DEBOUNCE_MS = 350
 
+// panes_changed: a claude pane started or ended. A claude with no prompt writes no transcript, so no other event says so.
 const LIVE_REFRESH_EVENTS = new Set([
   'session_created',
   'session_updated',
   'session_removed',
   'sync_complete',
+  'panes_changed',
   SSE_RECONNECTED_EVENT,
 ])
 
@@ -179,6 +181,7 @@ export function useSSE(
         'session_updated',
         'session_removed',
         'sync_complete',
+        'panes_changed',
       ]
       for (const eventType of eventTypes) {
         es.addEventListener(eventType, ((msg: MessageEvent) => {

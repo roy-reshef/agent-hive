@@ -17,11 +17,15 @@ import type { NextRequest } from 'next/server'
 import { assertSourceToolId } from '@/lib/agent-tools/registry'
 import {
   IngestHttpError,
+  SessionValidationError,
+  fetchIngest,
   requestIngest,
   requireSourceScopedSession,
   sanitizeError,
   validateSessionId,
 } from '@/lib/agent-tools/server-adapter'
+import type { SourceToolId } from '@/lib/agent-tools/types'
+import type { TraceSession } from '@/types/trace'
 import { controlHeaders, isTrustedControlRequest } from '@/lib/agent-tools/terminal-server'
 import { jsonError } from '@/lib/agent-tools/bff-route'
 import {
@@ -31,6 +35,7 @@ import {
   type CancelJobRequest,
   type ContinueRequest,
   type NewAgentRequest,
+  type TerminalAvailability,
 } from '@/types/terminal'
 
 /** Starting claude waits for tmux (3 s); ending it waits up to 5 s for /exit. More is a hang. */
@@ -165,8 +170,35 @@ export async function listAgentDirs(request: NextRequest, tool: string): Promise
 }
 
 /**
+ * Require a session of this tool, or a claude before its first prompt.
+ *
+ * WHAT: a session in the DB must belong to this tool. A session id that the
+ * DB does not know passes only when a pane in agenthive tmux carries it.
+ * WHY: the New agent page shows End from the start, and claude writes no
+ * transcript, so the DB has no row, before the first prompt. Ingest's End
+ * acts only on the pane that carries the id.
+ *
+ * @param sessionId - Session id from the URL
+ * @param tool      - Provider id from the URL
+ */
+async function requireSessionOrPane(sessionId: string, tool: SourceToolId): Promise<void> {
+  const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}`
+  try {
+    const session = await fetchIngest<TraceSession>(path, { cache: 'no-store' })
+    if (session.source === tool) return
+    throw new SessionValidationError('Session not found', 404)
+  } catch (err) {
+    // Ingest answers 404 only when the session is not in the DB.
+    if (!(err instanceof IngestHttpError && err.status === 404)) throw err
+  }
+  const pane = await fetchIngest<TerminalAvailability>(`${path}/terminal`, { cache: 'no-store', headers: controlHeaders() })
+  if (!pane.available) throw new SessionValidationError('Session not found', 404)
+}
+
+/**
  * POST: end the claude of a session and its shell (EndSessionResponse).
- * Checks first that the session belongs to this tool.
+ * Checks first that the session belongs to this tool, or that it is a claude
+ * before its first prompt (see requireSessionOrPane).
  *
  * @param request   - The browser request
  * @param tool      - Provider id from the URL
@@ -177,7 +209,7 @@ export async function endSession(request: NextRequest, tool: string, sessionId: 
   if (refused) return refused
   try {
     validateSessionId(sessionId)
-    await requireSourceScopedSession(sessionId, assertSourceToolId(tool))
+    await requireSessionOrPane(sessionId, assertSourceToolId(tool))
   } catch (err) {
     const { error, code } = sanitizeError(err)
     return jsonError(error, code)

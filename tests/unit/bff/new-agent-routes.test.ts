@@ -235,6 +235,36 @@ describe('end session route', () => {
   })
 })
 
+describe('end session route before the first prompt', () => {
+  const END_URL = 'http://127.0.0.1:3030/api/agent-tools/claude-code/sessions/s-1/end'
+  const endParams = { params: Promise.resolve({ tool: 'claude-code', sessionId: 's-1' }) }
+  const post = () => postEnd(new NextRequest(END_URL, { method: 'POST', headers: OWN_PAGE }), endParams)
+
+  /** A fake ingest: no session row; the pane check answers with `pane`; the end answers ended. */
+  function stubNoRow(pane: unknown) {
+    const fetchSpy = vi.fn(async (url: string) =>
+      url.endsWith('/end') ? Response.json({ ended: true, forced: false })
+        : url.endsWith('/terminal') ? Response.json(pane)
+          : Response.json({ error: 'Session not found' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    return fetchSpy
+  }
+
+  it('ends a claude that has no session row yet when a pane carries its id', async () => {
+    const fetchSpy = stubNoRow({ available: true })
+    expect(await (await post()).json()).toEqual({ ended: true, forced: false })
+    const [url, init] = fetchSpy.mock.calls[1] as unknown as [string, RequestInit]
+    expect(url).toBe('http://127.0.0.1:8078/api/v1/sessions/s-1/terminal')
+    expect((init.headers as Record<string, string>)[CONTROL_TOKEN_HEADER]).toBe(TOKEN)
+  })
+
+  it('refuses an id that neither the DB nor a pane knows, and ends nothing', async () => {
+    const fetchSpy = stubNoRow({ available: false, reason: 'not_in_tmux' })
+    expect((await post()).status).toBe(404)
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith('/end'))).toBe(false)
+  })
+})
+
 describe('cancel job route', () => {
   const CANCEL_URL = 'http://127.0.0.1:3030/api/agent-tools/claude-code/sessions/s-1/jobs/cancel'
   const cancelParams = { params: Promise.resolve({ tool: 'claude-code', sessionId: 's-1' }) }

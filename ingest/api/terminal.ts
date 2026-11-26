@@ -456,7 +456,8 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
     const running = await deps.agentRunning(name);
     const tagged = [...(await deps.listPanes()).entries()].find(([, pane]) => pane.tmuxSession === name);
     const sessionId = running && tagged ? tagged[0] : null;
-    const status: NewAgentStatus = { running, sessionId, ready: sessionId !== null && deps.sessionKnown(sessionId) };
+    const cwd = running ? tagged?.[1].cwd : undefined;
+    const status: NewAgentStatus = { running, sessionId, ready: sessionId !== null && deps.sessionKnown(sessionId), ...(cwd && { cwd }) };
     return c.json(status);
   });
 

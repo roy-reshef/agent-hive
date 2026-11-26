@@ -128,6 +128,8 @@ export interface NewAgentStatus {
   sessionId: string | null
   /** The session is in the DB (after the first prompt), so its session page works */
   ready: boolean
+  /** The folder of the tagged pane now; absent before the hook ran or when tmux did not say */
+  cwd?: string
 }
 
 /** The answer to POST /sessions/:id/end. */

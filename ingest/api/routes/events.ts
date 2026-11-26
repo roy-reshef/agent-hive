@@ -18,7 +18,7 @@ export const eventsRoutes = new Hono();
  * GET /api/v1/events — Global event stream
  *
  * Subscribes clients to all global SSE events: session_created,
- * session_updated, session_removed, sync_complete.
+ * session_updated, session_removed, sync_complete, panes_changed.
  */
 eventsRoutes.get('/api/v1/events', (c) => {
   const { stream, close } = sseManager.subscribe();

@@ -16,7 +16,9 @@ export type SSEEventType =
   | 'session_created'
   | 'session_updated'
   | 'session_removed'
-  | 'sync_complete';
+  | 'sync_complete'
+  /** A claude pane in agenthive tmux started, ended or changed session (see terminal/pane-watch.ts). */
+  | 'panes_changed';
 
 export interface SSEEvent {
   event: SSEEventType;

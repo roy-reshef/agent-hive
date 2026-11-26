@@ -101,9 +101,10 @@
   margin-left: auto;
 }
 
-/* New agent page (app/(tool-shell)/[tool]/agents/[name]/page.tsx) and shell page
-   (app/(tool-shell)/[tool]/shells/[name]/page.tsx).
-   WHAT: a title row, then the terminal of the new claude or the shell filling the page. */
+/* Shell page (app/(tool-shell)/[tool]/shells/[name]/page.tsx).
+   WHAT: a title row, then the terminal of the shell filling the page. The New agent
+   page (app/(tool-shell)/[tool]/agents/[name]/page.tsx) has the session page top bar;
+   only its note below is from here. */
 .new-agent-page {
   display: flex;
   flex-direction: column;
