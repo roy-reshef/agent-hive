@@ -19,6 +19,10 @@ import { missionsRoutes } from './api/missions.js';
 import { turnsRoutes } from './api/turns.js';
 import { overviewRoutes } from './api/overview.js';
 import { notesRoutes } from './api/notes.js';
+import { createPinsRoutes, defaultPinsDeps } from './api/pins.js';
+import { pinnedSessionIds } from './db/pins.js';
+import { pinCopiesDir, syncPinCopies } from './sync/pin-copies.js';
+import { profileOfPath } from './api/profiles.js';
 import { eventsRoutes } from './api/routes/events.js';
 import { createTerminalRoutes, defaultTerminalDeps } from './api/terminal.js';
 import { watchPanes } from './terminal/pane-watch.js';
@@ -45,8 +49,12 @@ let stopPaneWatch: (() => void) | null = null;
 
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+/** The profile of a session file, '' when no profile root holds it. */
+const profileOf = (filePath: string) => profileOfPath(filePath) ?? '';
+
 /**
- * Delete the session groups with no activity in the retention period.
+ * Delete the session groups with no activity in the retention period, except
+ * the sessions of pinned missions.
  *
  * WHY an SSE event: the frontend refetches its lists on session_removed, so a
  * daily run does not leave deleted sessions on screen.
@@ -57,13 +65,31 @@ const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 function applyRetention(retentionDays: number, reason: 'startup' | 'daily'): void {
   try {
     const cutoff = retentionCutoffIso(retentionDays);
-    const deleted = deleteSessionsOutsideRetention(getDatabase(), cutoff);
+    const db = getDatabase();
+    const deleted = deleteSessionsOutsideRetention(db, cutoff, pinnedSessionIds(db, profileOf));
     if (deleted > 0) {
       logger.info(`[retention] ${reason}: deleted ${deleted} sessions with no activity since ${cutoff}`);
       sseManager.emit('session_removed', { count: deleted });
     }
   } catch (err) {
     logger.error(`[retention] ${reason} run failed:`, err);
+  }
+}
+
+/**
+ * Keep the transcript copies of the pinned missions (see sync/pin-copies.ts).
+ * WHY at startup before the first sync: a transcript that Claude Code deleted
+ * comes back first, so a rebuild of the index finds it.
+ *
+ * @param dbPath - The DB file; the copies are next to it
+ * @param reason - For the log line
+ */
+function applyPinCopies(dbPath: string, reason: 'startup' | 'daily'): void {
+  try {
+    const { copied, restored } = syncPinCopies(getDatabase(), pinCopiesDir(dbPath), profileOf);
+    if (copied + restored > 0) logger.info(`[pins] ${reason}: copied ${copied}, put back ${restored} pinned transcripts`);
+  } catch (err) {
+    logger.error(`[pins] ${reason} run failed:`, err);
   }
 }
 
@@ -104,6 +130,7 @@ app.route('/', missionsRoutes);
 app.route('/', turnsRoutes);
 app.route('/', overviewRoutes);
 app.route('/', notesRoutes);
+app.route('/', createPinsRoutes(defaultPinsDeps()));
 
 // Mount SSE event routes (global + per-session streams)
 app.route('/', eventsRoutes);
@@ -149,12 +176,16 @@ export async function start(): Promise<void> {
     // Retention, then VACUUM when enough is free. Both run before the server
     // listens: VACUUM blocks the DB while it rewrites the file.
     applyRetention(config.retentionDays, 'startup');
+    applyPinCopies(config.dbPath, 'startup');
     const reclaim = reclaimFreeSpace(db);
     if (reclaim.vacuumed) {
       const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
       logger.info(`[retention] VACUUM: ${mb(reclaim.bytesBefore)} MB -> ${mb(reclaim.bytesAfter)} MB`);
     }
-    retentionTimer = setInterval(() => applyRetention(config.retentionDays, 'daily'), RETENTION_INTERVAL_MS);
+    retentionTimer = setInterval(() => {
+      applyRetention(config.retentionDays, 'daily');
+      applyPinCopies(config.dbPath, 'daily');
+    }, RETENTION_INTERVAL_MS);
     retentionTimer.unref?.();
 
     const syncState: StartupSyncState = {

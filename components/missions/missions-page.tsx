@@ -17,23 +17,33 @@
  * agents stay one poll each, so a switch shows at once. The agents are
  * matched by session id, so the feed of every profile is fine.
  * WHY no model: the facts come from the transcript (see GET /api/v1/missions).
+ * Pinned missions are on the shelf above the timeline (PinnedShelf), in the
+ * order you pinned them; one that is active is also a card. Each card has a
+ * pin button. A press on a pinned mission that does not run in agenthive
+ * tmux resumes it, then opens its terminal (the New agent page).
  */
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { projectLabel, sinceText } from '@/components/hive/hive-model'
 import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import { agentInitials } from '@/lib/hive/attention'
 import { collisionText, sameFolderAgents } from '@/lib/hive/collisions'
-import { countText, isLate, missionKey, missionName, missionRows, needsYouState, stateText, type MissionRow } from '@/lib/hive/missions'
+import { countText, isLate, missionKey, missionName, missionRows, needsYouState, pinnedRows, stateText, type MissionRow } from '@/lib/hive/missions'
 import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
 import { useProfileStore } from '@/stores/profile-store'
+import type { AgentToolId } from '@/lib/agent-tools/types'
 import type { MissionsResponse } from '@/types/missions'
+import { startContinue } from '@/components/terminal/continue-session'
+import { newPagePath } from '@/components/terminal/new-agent'
 import { MissionTimeline } from './mission-timeline'
+import { PinButton } from './pin-button'
+import { MissionPressName, PinnedShelf, type MissionPress } from './pinned-shelf'
 
 /** How often the times move. They show minutes after the first minute, so 15 s is enough. */
 export const MISSIONS_TICK_MS = 15_000
@@ -122,8 +132,17 @@ function newsText(row: MissionRow): string {
  * WHY the name is the link of the whole card: a link that holds the other
  * link (Session page) is not valid HTML; the name link covers the card instead.
  */
-function MissionCard({ row, nowMs, sessionHref, collision }: { row: MissionRow; nowMs: number; sessionHref: string; collision: string }) {
+function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
+  row: MissionRow
+  nowMs: number
+  sessionHref: string
+  collision: string
+  toolId: string
+  press: MissionPress
+}) {
   const { mission, agent } = row
+  const key = missionKey(mission)
+  const resumeError = press.errors[key]
   const needsYou = needsYouState(row.state)
   const where = [mission.profile, projectLabel(mission.project), mission.branch].filter(Boolean).join(' · ')
   const changed = row.news.seenAtMs === null
@@ -139,13 +158,15 @@ function MissionCard({ row, nowMs, sessionHref, collision }: { row: MissionRow; 
       <div className={cn('card mission-card', `is-${row.state}`)}>
         <div className="mission-head">
           <span className="mission-initials" aria-hidden="true">{agentInitials(missionName(mission))}</span>
-          <Link href={missionHref(row, sessionHref)} className="mission-name">{missionName(mission)}</Link>
+          <MissionPressName row={row} href={missionHref(row, sessionHref)} press={press} className="mission-name" />
           <span className={cn('mission-state', needsYou && 'is-needs-you', isLate(row) && 'is-late')}>
-            {stateText(row)}
+            {press.resuming === key ? 'starting claude' : stateText(row)}
             {row.waitMs !== null && ` · ${sinceText(agent?.stateSince ?? null, nowMs)}`}
           </span>
           {collision && <span className="mission-collision">{collision}</span>}
+          {resumeError && <span className="mission-resume-error" role="alert">Could not resume: {resumeError}</span>}
           <span className="mission-where">{where}</span>
+          <PinButton toolId={toolId} sessionId={mission.sessionId} name={missionName(mission)} pinned={Boolean(mission.pinnedAt)} />
         </div>
         <dl className="mission-facts">
           {mission.recap && <Fact label="Recap" text={mission.recap.text} note={recapNote} />}
@@ -163,8 +184,37 @@ function MissionCard({ row, nowMs, sessionHref, collision }: { row: MissionRow; 
   )
 }
 
+/**
+ * Hook: resume a pinned mission from its card or shelf item, with the state
+ * the page shows (which one starts, and why one failed).
+ *
+ * @param toolId - Current tool
+ * @param href   - The tool path builder
+ */
+function useMissionPress(toolId: AgentToolId, href: (path: string) => string): MissionPress {
+  const router = useRouter()
+  const [resuming, setResuming] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const resume = (row: MissionRow) => {
+    const key = missionKey(row.mission)
+    setResuming(key)
+    setErrors((all) => {
+      const next = { ...all }
+      delete next[key]
+      return next
+    })
+    void startContinue(toolId, row.mission.sessionId, 'resume').then((answer) => {
+      setResuming(null)
+      if ('error' in answer) setErrors((all) => ({ ...all, [key]: answer.error }))
+      else router.push(href(newPagePath('claude', answer.name)))
+    })
+  }
+  return { resume, resuming, errors }
+}
+
 export function MissionsPage() {
   const { toolId, href } = useAgentTool()
+  const press = useMissionPress(toolId, href)
   const { agents, generatedAt } = useAllLiveAgents(toolId)
   const { data, loading, error } = usePolledToolApi<MissionsResponse>(toolId, '/missions', undefined, MISSIONS_POLL)
   const { seen } = useSeenSessions()
@@ -175,7 +225,10 @@ export function MissionsPage() {
 
   const profile = useProfileStore((s) => s.profile)
   const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs, muted)
-  const rows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
+  const profileRows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
+  const shelf = pinnedRows(profileRows)
+  // A mission that only its pin lists is on the shelf only.
+  const rows = profileRows.filter((row) => !row.mission.pinnedOnly)
   const sessionHrefOf = (row: MissionRow) => href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)
   const collisions = sameFolderAgents(agents)
   const needYou = rows.filter((row) => needsYouState(row.state)).length
@@ -187,6 +240,9 @@ export function MissionsPage() {
         <h1 className="missions-title">Missions</h1>
         <span className="missions-subline">{needYou} need you · {working} working · {countText(rows.length, 'mission', 'missions')}</span>
       </div>
+      {shelf.length > 0 && (
+        <PinnedShelf rows={shelf} nowMs={nowMs} toolId={toolId} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} press={press} />
+      )}
       {rows.length > 0 && <MissionTimeline rows={rows} nowMs={nowMs} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} />}
       {rows.length > 0 ? (
         <ul className="missions-list" aria-label="Missions">
@@ -199,11 +255,13 @@ export function MissionsPage() {
                 nowMs={nowMs}
                 sessionHref={sessionHrefOf(row)}
                 collision={others ? collisionText(others) : ''}
+                toolId={toolId}
+                press={press}
               />
             )
           })}
         </ul>
-      ) : loading ? null : (
+      ) : loading || shelf.length > 0 ? null : (
         <div className="card missions-empty">
           <p className="missions-empty-title">
             {error ? 'The missions did not load.' : profile && allRows.length > 0 ? `No missions in the ${profile} profile.` : 'No missions.'}

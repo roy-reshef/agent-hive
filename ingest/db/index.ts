@@ -74,10 +74,10 @@ export function openDatabase(config: DatabaseConfig): Database.Database {
  * Version of schema.sql. Raise it with every change to schema.sql.
  *
  * WHY a rebuild, not migration steps: the DB is an index of the session
- * files, so ingest can make it again. Only session_notes holds data that the
- * files do not have, and a rebuild keeps it.
+ * files, so ingest can make it again. Only session_notes and mission_pins
+ * hold data that the files do not have, and a rebuild keeps them.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Tables that schema.sql makes; initSchema checks that they exist. */
 const SCHEMA_TABLES = [
@@ -89,14 +89,15 @@ const SCHEMA_TABLES = [
   'session_token_daily',
   'ingest_file_cursors',
   'session_notes',
+  'mission_pins',
 ];
 
 /**
  * Make the schema of the open database current.
  *
  * WHAT: a new DB gets schema.sql. A DB made by another schema version is
- * rebuilt: all tables are dropped, schema.sql runs, and the session notes come
- * back; sync then indexes the session files again. A current DB only runs
+ * rebuilt: all tables are dropped, schema.sql runs, and the session notes and
+ * the mission pins come back; sync then indexes the session files again. A current DB only runs
  * schema.sql, which changes nothing (every statement is IF NOT EXISTS).
  */
 export function initSchema(): void {
@@ -105,7 +106,7 @@ export function initSchema(): void {
   }
 
   const version = db.pragma('user_version', { simple: true }) as number;
-  const notes = version !== 0 && version !== SCHEMA_VERSION ? dropIndex(db, version) : [];
+  const kept = version !== 0 && version !== SCHEMA_VERSION ? dropIndex(db, version) : { notes: [], pins: [] };
 
   try {
     db.exec(readSchemaSql());
@@ -114,8 +115,12 @@ export function initSchema(): void {
     throw new Error(`Failed to initialize schema: ${(err as Error).message}`);
   }
 
-  const restore = db.prepare('INSERT INTO session_notes (session_id, body, updated_at) VALUES (?, ?, ?)');
-  for (const note of notes) restore.run(note.session_id, note.body, note.updated_at);
+  const restoreNote = db.prepare('INSERT INTO session_notes (session_id, body, updated_at) VALUES (?, ?, ?)');
+  for (const note of kept.notes) restoreNote.run(note.session_id, note.body, note.updated_at);
+  const restorePin = db.prepare(
+    'INSERT INTO mission_pins (pin_key, profile, name, session_id, file_path, pinned_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  for (const pin of kept.pins) restorePin.run(pin.pin_key, pin.profile, pin.name, pin.session_id, pin.file_path, pin.pinned_at);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
 
   const tables = new Set(
@@ -145,24 +150,47 @@ interface NoteRow {
   updated_at: string;
 }
 
+/** One row of mission_pins. */
+interface PinRow {
+  pin_key: string;
+  profile: string;
+  name: string;
+  session_id: string;
+  file_path: string;
+  pinned_at: string;
+}
+
+/**
+ * The rows of a table that a DB of an older schema may not have.
+ *
+ * @param database - The open DB
+ * @param table    - The table name
+ * @param select   - The query that reads its rows
+ * @returns Its rows; none when the table does not exist
+ */
+function rowsIfTable<T>(database: Database.Database, table: string, select: string): T[] {
+  const exists = database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+  return exists ? (database.prepare(select).all() as T[]) : [];
+}
+
 /**
  * Drop every table of a DB that another schema version made.
  *
- * WHY keep the notes: they are the user's own text, the only data that sync
- * cannot make again from the session files.
+ * WHY keep the notes and the pins: they are the user's own data, the only
+ * data that sync cannot make again from the session files.
  *
  * @param database - The open DB
  * @param version  - Its schema version, for the log
- * @returns The session notes it had, to insert again
+ * @returns The session notes and the mission pins it had, to insert again
  */
-function dropIndex(database: Database.Database, version: number): NoteRow[] {
+function dropIndex(database: Database.Database, version: number): { notes: NoteRow[]; pins: PinRow[] } {
   logger.info(`Schema version ${version} is not ${SCHEMA_VERSION}: rebuilding the index from the session files`);
-  const hasNotes = database
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_notes'")
-    .get() !== undefined;
-  const notes = hasNotes
-    ? (database.prepare('SELECT session_id, body, updated_at FROM session_notes').all() as NoteRow[])
-    : [];
+  const notes = rowsIfTable<NoteRow>(database, 'session_notes', 'SELECT session_id, body, updated_at FROM session_notes');
+  const pins = rowsIfTable<PinRow>(
+    database,
+    'mission_pins',
+    'SELECT pin_key, profile, name, session_id, file_path, pinned_at FROM mission_pins',
+  );
   const tables = database
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     .all() as { name: string }[];
@@ -175,7 +203,7 @@ function dropIndex(database: Database.Database, version: number): NoteRow[] {
   } finally {
     database.pragma('foreign_keys = ON');
   }
-  return notes;
+  return { notes, pins };
 }
 
 /**

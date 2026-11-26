@@ -58,6 +58,7 @@ describe('ingest database schema', () => {
     expect(tableNames(db)).toEqual([
       'ingest_file_cursors',
       'messages',
+      'mission_pins',
       'session_notes',
       'session_token_daily',
       'sessions',
@@ -103,6 +104,24 @@ describe('ingest database schema', () => {
       { session_id: 's-1', body: 'remember this' },
     ]);
     expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
+  });
+
+  it('rebuilds a DB of another schema version and keeps its mission pins', () => {
+    openTestDatabase('rebuild-pins');
+    const db = getDatabase();
+    db.exec(`
+      CREATE TABLE sessions (id TEXT PRIMARY KEY);
+      CREATE TABLE mission_pins (pin_key TEXT PRIMARY KEY, profile TEXT NOT NULL, name TEXT NOT NULL,
+        session_id TEXT NOT NULL, file_path TEXT NOT NULL, pinned_at TEXT NOT NULL);
+      INSERT INTO mission_pins VALUES ('personal' || char(10) || 'app', 'personal', 'app', 's-1', '/x/s-1.jsonl', '2026-11-01T00:00:00.000Z');
+    `);
+    db.pragma(`user_version = ${SCHEMA_VERSION + 3}`);
+
+    initSchema();
+
+    expect(db.prepare('SELECT name, session_id, file_path FROM mission_pins').all()).toEqual([
+      { name: 'app', session_id: 's-1', file_path: '/x/s-1.jsonl' },
+    ]);
   });
 
   it('rebuilds a DB of another schema version that has no notes table', () => {

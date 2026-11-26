@@ -85,6 +85,17 @@ describe('retention', () => {
     expect(count('sessions')).toBe(4);
   });
 
+  it('keeps an idle group that holds a kept (pinned) session, with its subagents', () => {
+    seedSession('pinned-root', OLD);
+    seedSession('pinned-child', OLD, 'pinned-root');
+    seedSession('other', OLD);
+
+    expect(deleteSessionsOutsideRetention(getDatabase(), CUTOFF, new Set(['pinned-root']))).toBe(1);
+    expect(getDatabase().prepare('SELECT id FROM sessions ORDER BY id').all()).toEqual([{ id: 'pinned-child' }, { id: 'pinned-root' }]);
+    // The next run without the pin deletes the group.
+    expect(deleteSessionsOutsideRetention(getDatabase(), CUTOFF)).toBe(2);
+  });
+
   it('uses ended_at when file_mtime is missing, and runs again without errors', () => {
     seedSession('s-1', OLD);
     getDatabase().prepare("UPDATE sessions SET file_mtime = NULL, ended_at = ? WHERE id = 's-1'").run(RECENT);

@@ -11,7 +11,10 @@
  * WHY the same rule as the sidebar (needsYouReason): the page and the red
  * icons must agree on who needs you. A muted session never needs you here.
  * WHY an unnamed session only while it needs you: the page must not miss an
- * agent that waits for you, but the cards are for the work you named.
+ * agent that waits for you, but the cards are for the work you named. A
+ * pinned one stays: you chose to keep it.
+ * WHY a press resumes a pinned mission that does not run: you pinned it to
+ * come back to it, so one click starts its claude again (resumesOnPress).
  */
 
 import { projectLabel } from '@/components/hive/hive-model'
@@ -117,7 +120,31 @@ export function missionRows(
   })
   // A stable sort: the cards that need you first, longest wait first; the rest keep their order.
   const rank = (row: MissionRow) => (needsYouState(row.state) ? 0 : 1)
-  return rows.filter((row) => !row.mission.unnamed || needsYouState(row.state)).sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? (b.waitMs ?? -1) - (a.waitMs ?? -1) : 0))
+  return rows
+    .filter((row) => !row.mission.unnamed || row.mission.pinnedAt || needsYouState(row.state))
+    .sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? (b.waitMs ?? -1) - (a.waitMs ?? -1) : 0))
+}
+
+/**
+ * The pinned missions for the shelf, in the order you pinned them.
+ * WHY that order: a pin keeps its place, so you find it where you left it.
+ *
+ * @param rows - The cards (missionRows)
+ */
+export function pinnedRows(rows: readonly MissionRow[]): MissionRow[] {
+  return rows
+    .filter((row) => row.mission.pinnedAt)
+    .sort((a, b) => (a.mission.pinnedAt ?? '').localeCompare(b.mission.pinnedAt ?? '') || missionKey(a.mission).localeCompare(missionKey(b.mission)))
+}
+
+/**
+ * True when a press on the mission resumes it: it is pinned and its claude
+ * does not run in agenthive tmux. Else a press opens its terminal or its page.
+ *
+ * @param row - The card
+ */
+export function resumesOnPress(row: MissionRow): boolean {
+  return Boolean(row.mission.pinnedAt) && !row.agent?.pane
 }
 
 /**

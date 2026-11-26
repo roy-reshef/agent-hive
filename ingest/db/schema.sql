@@ -4,7 +4,7 @@
 -- WHAT: the complete schema. ingest/db/index.ts runs this file at each start.
 -- To change the schema, edit this file and raise SCHEMA_VERSION in
 -- ingest/db/index.ts: ingest then rebuilds the index from the session files
--- and keeps session_notes.
+-- and keeps session_notes and mission_pins.
 
 -- ============================================================================
 -- Sessions
@@ -258,6 +258,23 @@ CREATE TABLE IF NOT EXISTS session_notes (
   session_id TEXT PRIMARY KEY,
   body TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+
+-- ============================================================================
+-- Mission pins: the missions the user pinned on the Missions page. User data,
+-- so a rebuild of the index keeps it, as it keeps the notes (db/pins.ts).
+-- ============================================================================
+
+-- pin_key: "<profile>\n<name>" for a name you gave, the session id for a
+-- session you did not name. session_id and file_path: the newest session of
+-- the mission, whose transcript AgentHive keeps a copy of (sync/pin-copies.ts).
+CREATE TABLE IF NOT EXISTS mission_pins (
+  pin_key TEXT PRIMARY KEY,
+  profile TEXT NOT NULL,
+  name TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  pinned_at TEXT NOT NULL
 );
 
 -- ============================================================================

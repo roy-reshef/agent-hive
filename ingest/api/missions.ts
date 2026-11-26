@@ -14,6 +14,8 @@
  * new since you last looked; that time lives in the browser (seen sessions).
  * WHY a window and the panes: a mission with no activity for a week is
  * left; one that still runs in agenthive tmux is not, however old.
+ * WHY the pins: a mission you pinned is listed however old it is
+ * (pinnedOnly when only the pin lists it), so its card can resume it.
  *
  * @module ingest/api/missions
  */
@@ -27,6 +29,7 @@ import { profileOfPath } from './profiles.js';
 import { signalsOf } from './live-agents.js';
 import { tmuxSocketFromEnv } from '../terminal/control.js';
 import { listSessionPanes } from '../terminal/tmux.js';
+import { listPins, missionOfSession, pinnedSessionIds, type MissionPin } from '../db/pins.js';
 import { isTraceSource, type TraceSource } from '../../types/trace.js';
 import type { Mission, MissionEdit, MissionText, MissionsResponse } from '../../types/missions.js';
 
@@ -91,8 +94,15 @@ function textOf(row: { content: string; timestamp: string | null } | undefined):
  * @param row        - The newest session
  * @param sessionIds - All its sessions in the window, the newest first
  * @param nowMs      - Current time
+ * @param pin        - Its pin, and whether only the pin lists it; null when not pinned
  */
-function buildMission(db: Database.Database, row: MissionRow, sessionIds: readonly string[], nowMs: number): Mission {
+function buildMission(
+  db: Database.Database,
+  row: MissionRow,
+  sessionIds: readonly string[],
+  nowMs: number,
+  pin: { pin: MissionPin; only: boolean } | null,
+): Mission {
   const userPrompt = "role = 'user' AND is_real_user_input = 1";
   const lastAsk = db.prepare(`
     SELECT substr(content, 1, ${TEXT_CHARS}) AS content, timestamp FROM messages
@@ -121,6 +131,8 @@ function buildMission(db: Database.Database, row: MissionRow, sessionIds: readon
   return {
     name: row.name,
     ...(row.user_named ? {} : { unnamed: true as const }),
+    ...(pin && { pinnedAt: pin.pin.pinnedAt }),
+    ...(pin?.only && { pinnedOnly: true as const }),
     profile: profileOfPath(row.file_path) ?? '',
     sessionId: row.id,
     project: row.project,
@@ -153,17 +165,20 @@ export function listMissions(
   paneIds: readonly string[] = [],
   source?: TraceSource,
 ): MissionsResponse {
+  const profileOf = (filePath: string) => profileOfPath(filePath) ?? '';
+  const pins = listPins(db);
+  const pinnedIds = [...pinnedSessionIds(db, profileOf, pins)];
   const since = `${updatedAtExpr('s')} >= ?`;
-  const inPane = paneIds.length ? ` OR s.id IN (${paneIds.map(() => '?').join(', ')})` : '';
+  const listed = [...paneIds, ...pinnedIds];
+  const inPaneOrPinned = listed.length ? ` OR s.id IN (${listed.map(() => '?').join(', ')})` : '';
   const where = [
-    `((s.user_named = 1 AND COALESCE(s.name, '') != '' AND (${since}${inPane})) OR (s.user_named = 0 AND (${since}${inPane})))`,
+    `((s.user_named = 1 AND COALESCE(s.name, '') != '' AND (${since}${inPaneOrPinned})) OR (s.user_named = 0 AND (${since}${inPaneOrPinned})))`,
     // A subagent is part of its root's mission.
     "COALESCE(s.relationship_type, 'root') != 'subagent'",
   ];
-  const params: string[] = [
-    new Date(nowMs - MISSION_WINDOW_MS).toISOString(), ...paneIds,
-    liveThresholdIso(nowMs), ...paneIds,
-  ];
+  const windowIso = new Date(nowMs - MISSION_WINDOW_MS).toISOString();
+  const liveIso = liveThresholdIso(nowMs);
+  const params: string[] = [windowIso, ...listed, liveIso, ...listed];
   if (source) {
     where.push('s.source = ?');
     params.push(source);
@@ -178,15 +193,27 @@ export function listMissions(
 
   // The rows come newest first, so the first row of a name is the mission's newest session.
   // An unnamed session is its own mission: Claude's title is no name you chose.
-  const byMission = new Map<string, { newest: MissionRow; sessionIds: string[] }>();
+  // A mission is active when one of its sessions is in its window or in a pane; else only its pin lists it.
+  const panes = new Set(paneIds);
+  const isActive = (row: MissionRow) => panes.has(row.id) || (row.updated_at ?? '') >= (row.user_named ? windowIso : liveIso);
+  const byMission = new Map<string, { newest: MissionRow; sessionIds: string[]; active: boolean }>();
   for (const row of rows) {
-    const key = row.user_named ? `${profileOfPath(row.file_path) ?? ''}\n${row.name}` : `\n\n${row.id}`;
+    const key = missionOfSession(row, profileOf).key;
     const mission = byMission.get(key);
-    if (mission) mission.sessionIds.push(row.id);
-    else byMission.set(key, { newest: row, sessionIds: [row.id] });
+    if (mission) {
+      mission.sessionIds.push(row.id);
+      mission.active ||= isActive(row);
+    } else byMission.set(key, { newest: row, sessionIds: [row.id], active: isActive(row) });
   }
+  const pinByKey = new Map(pins.map((pin) => [pin.key, pin]));
+  // WHY by session too: an unnamed pinned session that got a name later keeps its pin.
+  const pinOf = (key: string, sessionIds: readonly string[]) =>
+    pinByKey.get(key) ?? pins.find((pin) => sessionIds.includes(pin.sessionId)) ?? null;
   return {
-    missions: [...byMission.values()].map(({ newest, sessionIds }) => buildMission(db, newest, sessionIds, nowMs)),
+    missions: [...byMission.entries()].map(([key, { newest, sessionIds, active }]) => {
+      const pin = pinOf(key, sessionIds);
+      return buildMission(db, newest, sessionIds, nowMs, pin && { pin, only: !active });
+    }),
     generatedAt: new Date(nowMs).toISOString(),
   };
 }

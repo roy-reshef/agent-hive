@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveAgent } from '@/types/hive'
 import type { Mission } from '@/types/missions'
-import { countText, isLate, MISSION_LATE_MS, missionKey, missionName, missionRows, missionState, needsYouState, stateText } from './missions'
+import { countText, isLate, MISSION_LATE_MS, missionKey, missionName, missionRows, missionState, needsYouState, pinnedRows, resumesOnPress, stateText } from './missions'
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -51,6 +51,29 @@ describe('missionRows: unnamed sessions', () => {
       NOW,
     )
     expect(rows.map((r) => r.mission.sessionId)).toEqual(['asks', 'named'])
+  })
+})
+
+describe('pinned missions', () => {
+  it('keeps a pinned unnamed session that does not need you', () => {
+    const rows = missionRows([mission('t', { unnamed: true, pinnedAt: ago(MIN) }), mission('u', { unnamed: true })], [], {}, NOW)
+    expect(rows.map((row) => row.mission.sessionId)).toEqual(['t'])
+  })
+
+  it('puts the shelf in pin order, oldest pin first', () => {
+    const rows = missionRows([mission('b', { pinnedAt: ago(MIN) }), mission('a', { pinnedAt: ago(2 * MIN) }), mission('c')], [], {}, NOW)
+    expect(pinnedRows(rows).map((row) => row.mission.sessionId)).toEqual(['a', 'b'])
+  })
+
+  it('resumes on press only a pinned mission whose claude does not run in agenthive tmux', () => {
+    const rows = missionRows(
+      [mission('stopped', { pinnedAt: ago(MIN) }), mission('in-pane', { pinnedAt: ago(MIN) }), mission('plain')],
+      [agent('in-pane', { pane: { id: '%1', createdAt: null } })],
+      {},
+      NOW,
+    )
+    const of = (id: string) => rows.find((row) => row.mission.sessionId === id)!
+    expect([of('stopped'), of('in-pane'), of('plain')].map(resumesOnPress)).toEqual([true, false, false])
   })
 })
 

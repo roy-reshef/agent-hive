@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getDatabase } from '../db';
 import { retentionCutoffIso } from '../db/retention';
+import { isPinnedFile } from '../db/pins';
 import { isWithinRoot } from '../providers/jsonl-discovery';
 import { sseManager } from '../src/sse';
 import { PROVIDERS } from '../providers';
@@ -257,14 +258,28 @@ async function collectPathFileCandidates(
   return candidates.sort((a, b) => a.filePath.localeCompare(b.filePath));
 }
 
+/** What sync leaves out: files not indexed and older than the cutoff, except the kept ones. */
+interface RetentionRule {
+  cutoff: string;
+  /** True for the transcript of a pinned mission: indexed however old */
+  isKept: (filePath: string) => boolean;
+}
+
 /**
- * The retention cutoff from the config, or null when the config has none
- * (tests that mock the config).
+ * The retention rule now, or null when the config has no retention (tests
+ * that mock the config).
+ * WHY the pins: a pinned transcript keeps its old file time, and a rebuild of
+ * the index must find it again.
  */
-async function currentRetentionCutoff(): Promise<string | null> {
+async function currentRetention(): Promise<RetentionRule | null> {
   const { getConfig } = await import('../config');
-  const retentionDays = getConfig().retentionDays;
-  return retentionDays ? retentionCutoffIso(retentionDays) : null;
+  const config = getConfig();
+  if (!config.retentionDays) return null;
+  return {
+    cutoff: retentionCutoffIso(config.retentionDays),
+    // Asked only for an old file that is not indexed, so most syncs read no pin.
+    isKept: (filePath) => isPinnedFile(getDatabase(), filePath),
+  };
 }
 
 async function parseAndWriteCandidate(
@@ -272,7 +287,7 @@ async function parseAndWriteCandidate(
   candidate: SyncFileCandidate,
   opts: SyncSourceOptions,
   totalResult: SyncResult,
-  retentionCutoff: string | null = null
+  retention: RetentionRule | null = null
 ): Promise<void> {
   const filePath = candidate.filePath;
   const snapshot = tryGetFileSnapshot(filePath);
@@ -282,13 +297,15 @@ async function parseAndWriteCandidate(
   let fullReparseReason: string | null = null;
   const decision = decideCursorSync(sourceType, filePath, snapshot, opts);
   // A file that is not indexed and was not touched within the retention
-  // period stays out: retention deleted it, or it is too old to keep.
+  // period stays out: retention deleted it, or it is too old to keep. A
+  // pinned transcript does not.
   const outsideRetention =
     decision.type === 'full_reparse' &&
     decision.reason === 'no_cursor' &&
-    retentionCutoff !== null &&
+    retention !== null &&
     snapshot !== undefined &&
-    snapshot.mtimeIso < retentionCutoff;
+    snapshot.mtimeIso < retention.cutoff &&
+    !retention.isKept(filePath);
   if (decision.type === 'skip_unchanged' || outsideRetention) {
     recordFileSkippedBeforeParse(totalResult);
     opts.observer?.onFileComplete?.(
@@ -413,13 +430,13 @@ export async function syncPaths(
 ): Promise<SyncResult> {
   const opts = options ?? {};
   const totalResult = createSyncResult();
-  const retentionCutoff = await currentRetentionCutoff();
+  const retention = await currentRetention();
 
   try {
     const candidates = await collectPathFileCandidates(sourceType, paths);
     for (const candidate of candidates) {
       try {
-        await parseAndWriteCandidate(sourceType, candidate, opts, totalResult, retentionCutoff);
+        await parseAndWriteCandidate(sourceType, candidate, opts, totalResult, retention);
       } catch (err) {
         totalResult.errors.push(`Failed to sync changed ${sourceType} path ${candidate.filePath}: ${err}`);
       }
@@ -485,14 +502,14 @@ async function syncProviderSource(
   const displayName = PROVIDERS[sourceType].displayName;
   const sources = await discoverSources(sourceType);
   const totalResult = createSyncResult();
-  const retentionCutoff = await currentRetentionCutoff();
+  const retention = await currentRetention();
 
   try {
     const candidates = await collectSessionFileCandidates(sources, sourceType, opts);
 
     for (const candidate of candidates) {
       try {
-        await parseAndWriteCandidate(sourceType, candidate, opts, totalResult, retentionCutoff);
+        await parseAndWriteCandidate(sourceType, candidate, opts, totalResult, retention);
       } catch (err) {
         totalResult.errors.push(
           `Failed to parse ${displayName} session ${candidate.filePath}: ${err}`

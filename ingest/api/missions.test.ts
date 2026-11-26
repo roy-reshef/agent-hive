@@ -109,6 +109,23 @@ describe('listMissions', () => {
     expect(org).toMatchObject({ recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [] });
   });
 
+  it('lists a pinned mission however old: pinnedOnly when only the pin lists it', () => {
+    const db = getDatabase();
+    const pin = db.prepare('INSERT INTO mission_pins (pin_key, profile, name, session_id, file_path, pinned_at) VALUES (?, ?, ?, ?, ?, ?)');
+    pin.run('personal\nleft', 'personal', 'left', 'left', personal('left'), daysAgo(1));
+    pin.run('personal\napp', 'personal', 'app', 'app-new', personal('app-new'), daysAgo(1));
+    try {
+      const missions = listMissions(getDatabase(), NOW).missions;
+      expect(missions.find((m) => m.name === 'left')).toMatchObject({ pinnedAt: daysAgo(1), pinnedOnly: true });
+      const app = missions.find((m) => m.sessionId === 'app-new');
+      expect(app?.pinnedAt).toBe(daysAgo(1));
+      expect(app?.pinnedOnly).toBeUndefined();
+      expect(missions.find((m) => m.sessionId === 'org-app')?.pinnedAt).toBeUndefined();
+    } finally {
+      db.prepare('DELETE FROM mission_pins').run();
+    }
+  });
+
   it('keeps a mission older than the window when its session runs in a pane', () => {
     const names = (paneIds: string[]) => listMissions(getDatabase(), NOW, paneIds).missions.map((m) => m.name);
     expect(names([])).not.toContain('paned');

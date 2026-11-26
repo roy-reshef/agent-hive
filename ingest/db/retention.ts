@@ -42,15 +42,26 @@ export function retentionCutoffIso(retentionDays: number, now: Date = new Date()
  * connection does not always have foreign keys on. The file cursors go too,
  * so a file that returns gets a full parse. The session notes go too: the
  * session page that shows them is gone.
+ * A group that holds a kept session stays, however old: the sessions of a
+ * pinned mission (db/pins.ts) are never deleted while the pin lasts.
  *
  * @param database  - Open DB connection
  * @param cutoffIso - Groups with no activity after this time are deleted
+ * @param keepIds   - Sessions whose groups stay (the pinned ones)
  * @returns The number of deleted sessions
  */
-export function deleteSessionsOutsideRetention(database: Database.Database, cutoffIso: string): number {
+export function deleteSessionsOutsideRetention(
+  database: Database.Database,
+  cutoffIso: string,
+  keepIds: ReadonlySet<string> = new Set(),
+): number {
   return database.transaction(() => {
     database.exec('CREATE TEMP TABLE IF NOT EXISTS retention_session_ids (id TEXT PRIMARY KEY)');
     database.exec('DELETE FROM retention_session_ids');
+    database.exec('CREATE TEMP TABLE IF NOT EXISTS retention_keep_ids (id TEXT PRIMARY KEY)');
+    database.exec('DELETE FROM retention_keep_ids');
+    const keep = database.prepare('INSERT OR IGNORE INTO retention_keep_ids (id) VALUES (?)');
+    for (const id of keepIds) keep.run(id);
     database.prepare(`
       INSERT INTO retention_session_ids (id)
       SELECT s.id
@@ -63,6 +74,9 @@ export function deleteSessionsOutsideRetention(database: Database.Database, cuto
         GROUP BY COALESCE(root_session_id, id)
       ) g ON g.group_id = COALESCE(s.root_session_id, s.id)
       WHERE g.last_activity < ?
+        AND g.group_id NOT IN (
+          SELECT COALESCE(root_session_id, id) FROM sessions WHERE id IN (SELECT id FROM retention_keep_ids)
+        )
     `).run(cutoffIso);
 
     const ids = 'SELECT id FROM retention_session_ids';
@@ -78,6 +92,7 @@ export function deleteSessionsOutsideRetention(database: Database.Database, cuto
     `);
     const deleted = database.prepare(`DELETE FROM sessions WHERE id IN (${ids})`).run().changes;
     database.exec('DELETE FROM retention_session_ids');
+    database.exec('DELETE FROM retention_keep_ids');
     return deleted;
   })();
 }

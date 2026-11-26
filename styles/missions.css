@@ -226,9 +226,16 @@
   min-width: 0;
 }
 
-.mission-card {
+/* The ring color of a mission's initials, on its card and on its shelf item. */
+:is(.mission-card, .pinned-item) {
   --mission-ring: var(--agent-idle);
 
+  &.is-question, &.is-permission, &.is-turn_done { --mission-ring: var(--agent-needs-you); }
+  &.is-working { --mission-ring: var(--agent-working); }
+  &.is-ended { --mission-ring: var(--border); }
+}
+
+.mission-card {
   position: absolute;
   inset: 0 0 auto;
   display: flex;
@@ -236,10 +243,6 @@
   gap: 10px;
   height: 100%;
   overflow: hidden;
-
-  &.is-question, &.is-permission, &.is-turn_done { --mission-ring: var(--agent-needs-you); }
-  &.is-working { --mission-ring: var(--agent-working); }
-  &.is-ended { --mission-ring: var(--border); }
 }
 
 /* The open card: as tall as its text, over the cards below.
@@ -292,6 +295,97 @@
   .mission-name:hover {
     text-decoration: underline;
   }
+}
+
+/* The name of a pinned mission that does not run is a button: a press resumes it. */
+button:is(.mission-name, .pinned-name) {
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+
+  &:disabled { cursor: progress; }
+}
+
+/* The pin button, at the end of the card head.
+   WHY position: it lies over the name link's cover, so a click pins and does not open. */
+.mission-pin {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--muted-foreground);
+
+  &.is-pinned { color: var(--accent); }
+  &.is-pinned svg { fill: currentColor; }
+  &.is-failed { color: var(--destructive); }
+}
+
+.mission-resume-error {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--destructive);
+}
+
+/* The pinned shelf (components/missions/pinned-shelf.tsx): one row of small
+   cards between the title and the timeline, in pin order. It wraps when full. */
+.pinned-shelf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.pinned-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 3px 4px 3px 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+
+  &.has-error { border-color: var(--destructive); }
+
+  & .mission-initials {
+    width: 24px;
+    height: 24px;
+    font-size: 9px;
+  }
+
+  & .mission-pin {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.pinned-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .pinned-name:hover {
+    text-decoration: underline;
+  }
+}
+
+.pinned-state {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .mission-state {

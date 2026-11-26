@@ -88,6 +88,10 @@ import {
   type AgentTarget,
 } from '../terminal/agent.js';
 import { planContinue, readHeadLines, type ContinueError, type ContinuePlan, type ContinueRow } from '../terminal/continue.js';
+import { listPins } from '../db/pins.js';
+import { keepPinCopy, pinCopiesDir } from '../sync/pin-copies.js';
+import { getConfig } from '../config/index.js';
+import { logger } from '../logger.js';
 import { endAgentSession, type EndTarget } from '../terminal/end.js';
 import { listDirs } from '../terminal/dirs.js';
 import { sendStopRequest, stopRequestText } from '../terminal/job-cancel.js';
@@ -211,6 +215,15 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
     closeShell: (name) => killTmuxSession(socket, name),
     planContinue: (sessionId) => {
       const db = getDatabase();
+      // A pinned transcript that Claude Code deleted comes back first, so the plan can resume it.
+      const pin = listPins(db).find((each) => each.sessionId === sessionId);
+      if (pin) {
+        try {
+          keepPinCopy(pinCopiesDir(getConfig().dbPath), pin.sessionId, pin.filePath);
+        } catch (err) {
+          logger.error(`[pins] Could not put back the transcript of session ${sessionId}:`, err);
+        }
+      }
       const row = db.prepare(`SELECT cwd, file_path AS filePath, ${updatedAtExpr()} AS updatedAt FROM sessions WHERE id = ?`)
         .get(sessionId) as ContinueRow | undefined;
       return planContinue({

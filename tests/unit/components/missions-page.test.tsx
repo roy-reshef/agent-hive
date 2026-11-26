@@ -9,7 +9,7 @@
  * The header's profile filter applies to the cards and the lanes.
  */
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mission } from '@/types/missions'
 
@@ -24,6 +24,9 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
 vi.mock('@/lib/agent-tools/client/polling', () => ({
   usePolledToolApi: () => missions,
 }))
+const nav = vi.hoisted(() => ({ push: vi.fn(), startContinue: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: nav.push }) }))
+vi.mock('@/components/terminal/continue-session', () => ({ startContinue: nav.startContinue }))
 
 import { formatClock } from '@/components/shell/header-clock'
 import { TIMELINE_SPAN_STORAGE_KEY } from '@/components/missions/mission-timeline'
@@ -53,6 +56,53 @@ describe('MissionsPage', () => {
     missions.error = null
     useProfileStore.setState({ profile: null })
     window.localStorage.clear()
+  })
+
+  it('shows the pinned missions on the shelf in pin order; one that only its pin lists is no card', () => {
+    missions.data = { missions: [
+      mission('old', { pinnedAt: ago(5), pinnedOnly: true, updatedAt: ago(60 * 24 * 40) }),
+      mission('first', { pinnedAt: ago(10) }),
+      mission('plain'),
+    ] }
+    render(<MissionsPage />)
+    const shelf = screen.getByRole('list', { name: 'Pinned missions' })
+    expect(within(shelf).getAllByRole('listitem').map((item) => item.querySelector('.pinned-name')?.textContent)).toEqual(['first', 'old'])
+    const cards = within(screen.getByRole('list', { name: 'Missions' })).getAllByRole('listitem')
+    expect(cards.map((card) => card.querySelector('.mission-name')?.textContent)).toEqual(['first', 'plain'])
+  })
+
+  it('resumes a pinned mission that does not run on a press, then opens the new claude', async () => {
+    nav.startContinue.mockResolvedValue({ name: 'claude-app-ab12' })
+    missions.data = { missions: [mission('kept', { pinnedAt: ago(10) })] }
+    render(<MissionsPage />)
+    const shelf = screen.getByRole('list', { name: 'Pinned missions' })
+    await act(async () => { fireEvent.click(within(shelf).getByRole('button', { name: 'kept' })) })
+    expect(nav.startContinue).toHaveBeenCalledWith('claude-code', 'kept', 'resume')
+    expect(nav.push).toHaveBeenCalledWith('/claude-code/agents/claude-app-ab12')
+  })
+
+  it('says why a resume failed, on the card', async () => {
+    nav.startContinue.mockResolvedValue({ error: 'The start folder /work/app no longer exists.' })
+    missions.data = { missions: [mission('kept', { pinnedAt: ago(10) })] }
+    render(<MissionsPage />)
+    const card = within(screen.getByRole('list', { name: 'Missions' })).getByRole('listitem')
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'kept' })) })
+    expect(within(card).getByRole('alert').textContent).toBe('Could not resume: The start folder /work/app no longer exists.')
+  })
+
+  it('pins a card with PUT and unpins a pinned one with DELETE', async () => {
+    const fetchSpy = vi.fn(async () => Response.json({ pinned: true }))
+    vi.stubGlobal('fetch', fetchSpy)
+    missions.data = { missions: [mission('plain'), mission('kept', { pinnedAt: ago(10) })] }
+    render(<MissionsPage />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pin plain' })) })
+    const cards = within(screen.getByRole('list', { name: 'Missions' }))
+    await act(async () => { fireEvent.click(cards.getByRole('button', { name: 'Unpin kept' })) })
+    expect(fetchSpy.mock.calls).toEqual([
+      ['/api/agent-tools/claude-code/sessions/plain/pin', { method: 'PUT', cache: 'no-store' }],
+      ['/api/agent-tools/claude-code/sessions/kept/pin', { method: 'DELETE', cache: 'no-store' }],
+    ])
+    vi.unstubAllGlobals()
   })
 
   it('shows an unnamed session while it needs you, with its title or its folder', () => {

@@ -59,6 +59,10 @@ export interface Mission {
   name: string
   /** A live session you did not name with /rename: the page shows it only while it needs you */
   unnamed?: true
+  /** When you pinned it; absent when it is not pinned */
+  pinnedAt?: string
+  /** Listed only because it is pinned: no activity in the window and no pane. The page shows it on the shelf only */
+  pinnedOnly?: true
   /** Profile of the session files; '' when no profile root holds them */
   profile: string
   /** The newest session of the mission */
@@ -81,6 +85,11 @@ export interface Mission {
   edits: MissionEdit[]
   /** The work of all its sessions in the last MISSION_TIMELINE_MS, for the Gantt */
   timeline: MissionTimeline
+}
+
+/** The answer to PUT and DELETE .../sessions/:id/pin. */
+export interface PinState {
+  pinned: boolean
 }
 
 export interface MissionsResponse {
