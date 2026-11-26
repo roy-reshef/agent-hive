@@ -171,11 +171,27 @@ describe('listLiveAgents', () => {
   });
 
   it('keeps a session with a live tmux pane, however old its last write', () => {
-    // 'old' wrote 30 minutes ago; subagents and unknown ids never become bees.
-    const result = listLiveAgents(getDatabase(), NOW, undefined, paneMap(['old', 'worker-1', 'missing']));
+    // 'old' wrote 30 minutes ago; a subagent never becomes a bee.
+    const result = listLiveAgents(getDatabase(), NOW, undefined, paneMap(['old', 'worker-1']));
     if (result === 'unknown') throw new Error('unexpected');
     expect(result.agents.map((a) => a.sessionId).sort()).toEqual(['busy', 'old', 'org-1']);
     expect(result.agents.find((a) => a.sessionId === 'old')?.profile).toBe('personal');
+  });
+
+  it('adds a pane whose session has no transcript yet, last, with its pane and tmux name', () => {
+    const result = listLiveAgents(getDatabase(), NOW, undefined, paneMap(['old', 'missing']));
+    if (result === 'unknown') throw new Error('unexpected');
+    const last = result.agents[result.agents.length - 1];
+    expect(last).toMatchObject({ sessionId: 'missing', waitingReason: 'new_session', newAgentName: 'claude-missing', pane: { id: '%1' } });
+    expect(result.agents.filter((a) => a.newAgentName)).toHaveLength(1);
+  });
+
+  it('leaves out a pane with no transcript when a profile or another source is asked for', () => {
+    const org = listLiveAgents(getDatabase(), NOW, 'org', paneMap(['missing']));
+    const scoped = listLiveAgents(getDatabase(), NOW, undefined, paneMap(['missing']), 'claude-code');
+    if (org === 'unknown' || scoped === 'unknown') throw new Error('unexpected');
+    expect(org.agents.map((a) => a.sessionId)).toEqual(['org-1']);
+    expect(scoped.agents.map((a) => a.sessionId)).toContain('missing');
   });
 
   it('drops a session whose claude exited, unless a live pane runs it', () => {

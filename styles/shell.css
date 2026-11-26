@@ -368,6 +368,19 @@
   stroke-width: 2.5;
 }
 
+/* Collision warning: another live agent works in the same folder.
+   WHY bottom right: the "?" badge and the muted sign use the top right. */
+.sidebar-agent-collision {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  width: 16px;
+  height: 16px;
+  fill: var(--status-warning);
+  stroke: var(--background);
+  stroke-width: 2.5;
+}
+
 /* Sidebar shells (sidebar-shells.tsx).
    WHAT: one icon per shell from the "+" dialog, under the agent icons.
    WHY a square in the mono font with a muted ring: it reads as a terminal, and it

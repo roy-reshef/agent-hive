@@ -27,6 +27,8 @@ export interface SessionPane {
   createdAtMs: number;
   /** Session ids this pane ran before (/clear, /resume), oldest first */
   previousSessionIds: string[];
+  /** The folder of the pane now, which is the folder of its claude; absent when tmux did not say */
+  cwd?: string;
 }
 
 /** Runs a command and gives its stdout. Tests pass a fake. */
@@ -34,9 +36,10 @@ export type RunCommand = (file: string, args: string[]) => Promise<{ stdout: str
 
 /**
  * Tab-separated: pane id, tmux session name, Claude Code session id, tmux
- * session start (epoch s), earlier session ids (space-separated).
+ * session start (epoch s), earlier session ids (space-separated), the pane
+ * folder now.
  */
-export const PANE_LIST_FORMAT = '#{pane_id}\t#{session_name}\t#{@agenthive_session}\t#{session_created}\t#{@agenthive_previous}';
+export const PANE_LIST_FORMAT = '#{pane_id}\t#{session_name}\t#{@agenthive_session}\t#{session_created}\t#{@agenthive_previous}\t#{pane_current_path}';
 
 const execFileAsync = promisify(execFile);
 
@@ -68,11 +71,11 @@ export function tmuxEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 export function parsePaneList(stdout: string): Map<string, SessionPane> {
   const panes = new Map<string, SessionPane>();
   for (const line of stdout.split('\n')) {
-    const [paneId, tmuxSession, sessionId, created, previous] = line.split('\t');
+    const [paneId, tmuxSession, sessionId, created, previous, cwd] = line.split('\t');
     if (!paneId || !tmuxSession || !sessionId) continue;
     const createdAtMs = Number(created) * 1000 || 0;
     const previousSessionIds = (previous ?? '').split(' ').filter(Boolean);
-    if (!panes.has(sessionId)) panes.set(sessionId, { paneId, tmuxSession, createdAtMs, previousSessionIds });
+    if (!panes.has(sessionId)) panes.set(sessionId, { paneId, tmuxSession, createdAtMs, previousSessionIds, ...(cwd && { cwd }) });
   }
   return panes;
 }

@@ -76,17 +76,18 @@ describe('listMissions', () => {
     rmSync(dbPath, { force: true });
   });
 
-  it('lists the named root sessions by profile and name, newest activity first', () => {
+  it('lists the named root sessions by profile and name, and a live unnamed one alone, newest activity first', () => {
     const { missions, generatedAt } = listMissions(getDatabase(), NOW);
-    expect(missions.map((m) => [m.profile, m.name, m.sessionId, m.sessions])).toEqual([
-      ['personal', 'app', 'app-new', 2],
-      ['org', 'app', 'org-app', 1],
+    expect(missions.map((m) => [m.profile, m.name, m.sessionId, m.sessions, m.unnamed ?? false])).toEqual([
+      ['personal', 'Fix the flaky test', 'titled', 1, true],
+      ['personal', 'app', 'app-new', 2, false],
+      ['org', 'app', 'org-app', 1, false],
     ]);
     expect(generatedAt).toBe(new Date(NOW).toISOString());
   });
 
   it('takes the facts from the newest session', () => {
-    const app = listMissions(getDatabase(), NOW).missions[0];
+    const app = listMissions(getDatabase(), NOW).missions.find((m) => m.sessionId === 'app-new');
     expect(app).toMatchObject({
       project: '/work/app',
       branch: 'main',
@@ -97,14 +98,14 @@ describe('listMissions', () => {
       turnTimes: [minutesAgo(20), minutesAgo(60)],
     });
     // One row per file, with its last change, relative to the session folder; a failed edit and a command are no change.
-    expect(app.edits).toEqual([
+    expect(app?.edits).toEqual([
       { path: 'src/b.ts', at: minutesAgo(5) },
       { path: 'a.ts', at: minutesAgo(10) },
     ]);
   });
 
   it('gives empty facts for a session with no messages', () => {
-    const org = listMissions(getDatabase(), NOW).missions[1];
+    const org = listMissions(getDatabase(), NOW).missions.find((m) => m.sessionId === 'org-app');
     expect(org).toMatchObject({ recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [] });
   });
 
@@ -116,8 +117,21 @@ describe('listMissions', () => {
     expect(MISSION_WINDOW_MS).toBe(7 * 24 * 60 * 60_000);
   });
 
+  it('lists an unnamed session only while it is live: in the live window, or in a pane', () => {
+    const db = getDatabase();
+    db.prepare(`INSERT INTO sessions (id, source, project, name, user_named, status, file_path, ended_at, relationship_type)
+      VALUES ('quiet', 'claude-code', '/work/app', 'Old question', 0, 'idle', ?, ?, 'root')`).run(personal('quiet'), minutesAgo(30));
+    try {
+      const ids = (paneIds: string[]) => listMissions(db, NOW, paneIds).missions.map((m) => m.sessionId);
+      expect(ids([])).not.toContain('quiet');
+      expect(ids(['quiet'])).toContain('quiet');
+    } finally {
+      db.prepare("DELETE FROM sessions WHERE id = 'quiet'").run();
+    }
+  });
+
   it('scopes to a source', () => {
-    expect(listMissions(getDatabase(), NOW, [], 'claude-code').missions).toHaveLength(2);
+    expect(listMissions(getDatabase(), NOW, [], 'claude-code').missions).toHaveLength(3);
   });
 });
 

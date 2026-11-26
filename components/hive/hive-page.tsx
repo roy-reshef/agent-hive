@@ -9,6 +9,7 @@ import { formatTokens } from '@/lib/format'
 import type { LiveAgent } from '@/types/hive'
 import { unavailableHint, unavailableLabel, useTerminalAvailability } from '@/components/terminal/terminal-toggle'
 import { terminalHref } from '@/lib/terminal/terminal-link'
+import { newPagePath } from '@/components/terminal/new-agent'
 import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { HiveCanvas } from './hive-canvas'
@@ -149,7 +150,10 @@ export function HivePage() {
             view={selectedBee.view}
             now={hud.now}
             toolId={toolId}
-            replayHref={href(`/sessions/${encodeURIComponent(selectedBee.agent.sessionId)}`)}
+            // A claude with no transcript yet has no replay: its New agent page shows its terminal.
+            replayHref={href(selectedBee.agent.newAgentName
+              ? newPagePath('claude', selectedBee.agent.newAgentName)
+              : `/sessions/${encodeURIComponent(selectedBee.agent.sessionId)}`)}
             onClose={() => select(null)}
           />
         )}

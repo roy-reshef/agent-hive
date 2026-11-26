@@ -104,7 +104,7 @@ describe('SidebarAgents right-click', () => {
       pane: { id: '%1', createdAt: null },
     } as LiveAgent
     render(
-      <SidebarAgents agents={[agent]} seen={{}} activeSessionId={null} sessionHref={(id) => `/s/${id}`} nowMs={0} onAgentMenu={onAgentMenu} />,
+      <SidebarAgents agents={[agent]} seen={{}} activeSessionId={null} sessionHref={(id) => `/s/${id}`} toolHref={(path) => path} nowMs={0} onAgentMenu={onAgentMenu} />,
     )
     const icon = screen.getByRole('link')
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })

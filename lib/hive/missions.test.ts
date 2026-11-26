@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveAgent } from '@/types/hive'
 import type { Mission } from '@/types/missions'
-import { countText, isLate, MISSION_LATE_MS, missionRows, missionState, needsYouState, stateText } from './missions'
+import { countText, isLate, MISSION_LATE_MS, missionKey, missionName, missionRows, missionState, needsYouState, stateText } from './missions'
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -35,6 +35,31 @@ describe('missionState', () => {
   it('tells the states that wait for you', () => {
     expect(['question', 'permission', 'turn_done', 'working', 'idle', 'ended'].map((s) => needsYouState(s as never)))
       .toEqual([true, true, true, false, false, false])
+  })
+})
+
+describe('missionRows: unnamed sessions', () => {
+  it('keeps an unnamed session only while it needs you', () => {
+    const rows = missionRows(
+      [mission('named'), mission('asks', { unnamed: true }), mission('works', { unnamed: true }), mission('gone', { unnamed: true })],
+      [
+        agent('named', { state: 'tool' }),
+        agent('asks', { waitingReason: 'question' }),
+        agent('works', { state: 'tool' }),
+      ],
+      {},
+      NOW,
+    )
+    expect(rows.map((r) => r.mission.sessionId)).toEqual(['asks', 'named'])
+  })
+})
+
+describe('missionName and missionKey', () => {
+  it('shows the name, else the folder; keys an unnamed session by its id', () => {
+    expect(missionName(mission('a', { name: 'Fix the build' }))).toBe('Fix the build')
+    expect(missionName(mission('a', { name: '', project: '/work/pest-control' }))).toBe('pest-control')
+    expect(missionKey(mission('a', { name: 'app' }))).toBe('personal\napp')
+    expect(missionKey(mission('a', { name: 'app', unnamed: true }))).toBe('a')
   })
 })
 

@@ -20,7 +20,7 @@ import { storedSetting } from '@/lib/stored-setting'
 import {
   DEFAULT_TIMELINE_SPAN, parseTimelineSpan, TIMELINE_SPANS, timelineLanes, timelineSpan, timelineTicks, type TimelineBar,
 } from '@/lib/hive/mission-timeline'
-import type { MissionRow } from '@/lib/hive/missions'
+import { missionKey, missionName, type MissionRow } from '@/lib/hive/missions'
 import { cn } from '@/lib/utils'
 
 export const TIMELINE_SPAN_STORAGE_KEY = 'agenthive:missions-timeline-span'
@@ -86,8 +86,8 @@ export function MissionTimeline({ rows, nowMs, hrefOf }: { rows: readonly Missio
             </span>
           </div>
           {lanes.map((lane) => (
-            <Link key={`${lane.row.mission.profile}\n${lane.row.mission.name}`} href={hrefOf(lane.row)} className="timeline-lane">
-              <span className="timeline-name">{lane.row.mission.name}</span>
+            <Link key={missionKey(lane.row.mission)} href={hrefOf(lane.row)} className="timeline-lane">
+              <span className="timeline-name">{missionName(lane.row.mission)}</span>
               <span className="timeline-track">
                 {ticks.map((tick) => <span key={tick.label} className="timeline-grid" style={placeStyle(tick.left)} />)}
                 {lane.turns.map((bar, i) => <Bar key={`t${i}`} bar={bar} className="timeline-turn" mark={bar.byYou ? 'you' : 'self'} />)}

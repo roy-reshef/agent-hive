@@ -184,6 +184,48 @@ export function contextTokensOf(tokenUsageJson: string | null | undefined): numb
 }
 
 /**
+ * The live agents of the claude panes that have no transcript in the index.
+ *
+ * WHAT: one agent for each pane whose session id is not in `known`. It waits
+ * as a new session since its pane started, with no turns and no tools. Its
+ * project is the pane folder and its name is empty, so the sidebar labels it
+ * with the folder. newAgentName holds the tmux session name for its page.
+ * WHY: claude writes no transcript before the first prompt, and a pane tag can
+ * hold an id that has no file. The agents come from the transcripts, so such a
+ * claude was on no list, and you could forget it.
+ *
+ * @param panes - Session id -> pane, from listSessionPanes
+ * @param known - The session ids that have a row in the DB
+ * @returns The agents, without their pane (see withPanes)
+ */
+export function paneOnlyAgents(panes: ReadonlyMap<string, SessionPane>, known: ReadonlySet<string>): LiveAgent[] {
+  return [...panes].filter(([sessionId]) => !known.has(sessionId)).map(([sessionId, pane]) => {
+    const startedAt = pane.createdAtMs ? new Date(pane.createdAtMs).toISOString() : null;
+    return {
+      sessionId,
+      project: pane.cwd ?? '',
+      name: '',
+      turns: 0,
+      startedAt,
+      updatedAt: null,
+      state: 'waiting',
+      waitingReason: 'new_session',
+      stateSince: startedAt,
+      recentTools: [],
+      skills: [],
+      workers: 0,
+      workerAgents: [],
+      lastCompactionAt: null,
+      outputTokensLastMinute: 0,
+      backgroundJobs: 0,
+      wakeAt: null,
+      jobs: [],
+      newAgentName: pane.tmuxSession,
+    };
+  });
+}
+
+/**
  * Add each agent's agenthive tmux pane.
  *
  * WHY: the sidebar shows one icon per pane, in a fixed order, and links it to

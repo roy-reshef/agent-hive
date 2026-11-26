@@ -2,7 +2,8 @@
  * Missions API types (GET /api/v1/missions, BFF /missions).
  *
  * WHAT: a mission is the root sessions with the same name you gave (/rename)
- * in one profile. Its facts come from the newest of those sessions.
+ * in one profile. Its facts come from the newest of those sessions. A live
+ * session you did not name is a mission of its own (unnamed).
  * WHY: the Missions page shows where each mission stands, so you can catch
  * up without opening every session.
  */
@@ -54,8 +55,10 @@ export interface MissionTimeline {
 }
 
 export interface Mission {
-  /** The name you gave */
+  /** The name you gave; Claude's title, or '', for an unnamed session */
   name: string
+  /** A live session you did not name with /rename: the page shows it only while it needs you */
+  unnamed?: true
   /** Profile of the session files; '' when no profile root holds them */
   profile: string
   /** The newest session of the mission */

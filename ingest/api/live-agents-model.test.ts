@@ -10,6 +10,7 @@ import type { LiveAgent } from '../../types/hive.js';
 import {
   contextTokensOf,
   deriveLiveState,
+  paneOnlyAgents,
   withPaneDialogs,
   type PaneDialogsSeen,
   withPanes,
@@ -168,6 +169,30 @@ describe('withPanes', () => {
   it('gives a null start time when tmux did not give one', () => {
     const panes = new Map([['a', { paneId: '%1', tmuxSession: 'claude-a', createdAtMs: 0, previousSessionIds: [] }]]);
     expect(withPanes([agent('a')], panes)[0].pane).toEqual({ id: '%1', createdAt: null });
+  });
+});
+
+describe('paneOnlyAgents', () => {
+  const pane = (paneId: string, over = {}) =>
+    ({ paneId, tmuxSession: `claude-app-${paneId.slice(1)}`, createdAtMs: 0, previousSessionIds: [], ...over });
+
+  it('makes a new-session agent for each pane whose session has no row, with its folder and tmux name', () => {
+    const panes = new Map([
+      ['known', pane('%1')],
+      ['fresh', pane('%2', { cwd: '/work/app', createdAtMs: Date.UTC(2026, 10, 23, 14, 45) })],
+    ]);
+    const agents = paneOnlyAgents(panes, new Set(['known']));
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).toMatchObject({
+      sessionId: 'fresh', project: '/work/app', name: '', turns: 0, state: 'waiting', waitingReason: 'new_session',
+      startedAt: '2026-11-23T14:45:00.000Z', stateSince: '2026-11-23T14:45:00.000Z', newAgentName: 'claude-app-2',
+      recentTools: [], workers: 0, backgroundJobs: 0, jobs: [],
+    });
+  });
+
+  it('gives an empty folder and no start time when tmux did not say', () => {
+    const [agent] = paneOnlyAgents(new Map([['fresh', pane('%1')]]), new Set());
+    expect(agent).toMatchObject({ project: '', startedAt: null, stateSince: null });
   });
 });
 

@@ -55,6 +55,36 @@ describe('MissionsPage', () => {
     window.localStorage.clear()
   })
 
+  it('shows an unnamed session while it needs you, with its title or its folder', () => {
+    missions.data = { missions: [
+      mission('asks', { name: 'Feedback workflow', unnamed: true }),
+      mission('quiet', { name: '', project: '/work/pest-control', unnamed: true }),
+      mission('busy', { name: 'Busy', unnamed: true }),
+    ] }
+    feed.agents = [
+      { sessionId: 'asks', name: '', project: '/work/app', state: 'waiting', waitingReason: 'question', stateSince: ago(2), jobs: [] },
+      { sessionId: 'quiet', name: '', project: '/work/pest-control', state: 'waiting', waitingReason: 'permission', stateSince: ago(1), jobs: [] },
+      { sessionId: 'busy', name: '', project: '/work/api', state: 'tool', stateSince: ago(1), jobs: [] },
+    ]
+    render(<MissionsPage />)
+    const cards = screen.getAllByRole('listitem')
+    expect(cards.map((card) => within(card).getAllByRole('link')[0].textContent)).toEqual(['Feedback workflow', 'pest-control'])
+  })
+
+  it('warns on the cards of two live agents in the same folder', () => {
+    missions.data = { missions: [mission('build'), mission('backlog'), mission('api', { project: '/work/api' })] }
+    feed.agents = [
+      { sessionId: 'build', name: 'build', project: '/work/app', state: 'tool', stateSince: ago(1), jobs: [] },
+      { sessionId: 'backlog', name: 'backlog', project: '/work/app', state: 'tool', stateSince: ago(1), jobs: [] },
+      { sessionId: 'api', name: 'api', project: '/work/api', state: 'tool', stateSince: ago(1), jobs: [] },
+    ]
+    render(<MissionsPage />)
+    const cards = screen.getAllByRole('listitem')
+    expect(cards.map((card) => card.querySelector('.mission-collision')?.textContent ?? '')).toEqual([
+      'same folder as backlog', 'same folder as build', '',
+    ])
+  })
+
   it('puts the mission that needs you first, with its state, its facts and what changed', () => {
     window.localStorage.setItem(SEEN_STORAGE_KEY, JSON.stringify({ build: NOW - 30 * 60_000 }))
     missions.data = {

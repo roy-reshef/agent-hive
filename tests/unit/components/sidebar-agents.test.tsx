@@ -14,8 +14,9 @@ import type { LiveAgent } from '@/types/hive'
 
 const NOW = Date.parse('2026-11-15T08:10:00.000Z')
 
+// A folder of its own for each session, still labeled "app": agents in one folder get the collision mark.
 const agent = (over: Partial<LiveAgent>): LiveAgent => ({
-  sessionId: 's', project: '/home/me/dev/app', name: '', profile: 'personal', turns: 1,
+  sessionId: 's', project: `/home/me/dev/${over.sessionId ?? 's'}/app`, name: '', profile: 'personal', turns: 1,
   startedAt: null, updatedAt: null, state: 'thinking', stateSince: '2026-11-15T08:07:00.000Z',
   recentTools: [], skills: [], workers: 0, workerAgents: [], lastCompactionAt: null,
   outputTokensLastMinute: 0, backgroundJobs: 0, wakeAt: null, jobs: [], ...over,
@@ -29,6 +30,7 @@ const renderAgents = (agents: LiveAgent[], activeSessionId: string | null = null
       muted={muted}
       activeSessionId={activeSessionId}
       sessionHref={(id) => `/claude-code/sessions/${encodeURIComponent(id)}`}
+      toolHref={(path) => `/claude-code${path}`}
       nowMs={NOW}
       profiles={profiles}
     />,
@@ -71,6 +73,27 @@ describe('SidebarAgents', () => {
     expect(links.map((l) => l.textContent)).toEqual(['ON', 'PC'])
     expect(links[0].getAttribute('href')).toBe('/claude-code/sessions/a?terminal=1')
     expect(links[0].getAttribute('title')).toBe('ongoing\napp · personal\nthinking for 3 min')
+  })
+
+  it('marks the agents that share a folder, and names the other one', () => {
+    renderAgents([
+      agent({ sessionId: 'a', name: 'ongoing', project: '/work/app', pane: { id: '%1', createdAt: null } }),
+      agent({ sessionId: 'b', name: 'backlog', project: '/work/app', pane: { id: '%2', createdAt: null } }),
+      agent({ sessionId: 'c', name: 'api', project: '/work/api', pane: { id: '%3', createdAt: null } }),
+    ])
+    const links = screen.getAllByRole('link')
+    expect(links.map((l) => l.querySelector('.sidebar-agent-collision') !== null)).toEqual([true, true, false])
+    expect(links[0].getAttribute('title')).toContain('same folder as backlog')
+    expect(links[1].getAttribute('aria-label')).toBe('backlog: thinking, same folder as ongoing')
+  })
+
+  it('links a claude with no transcript yet to its New agent page, labeled with its folder', () => {
+    renderAgents([agent({ sessionId: 'fresh', project: '/home/me/dev/pest-control', state: 'waiting', waitingReason: 'new_session',
+      newAgentName: 'claude-pest-control-4880', pane: { id: '%1', createdAt: null } })])
+    const link = screen.getByRole('link')
+    expect(link.textContent).toBe('PC')
+    expect(link.getAttribute('href')).toBe('/claude-code/agents/claude-pest-control-4880')
+    expect(link.getAttribute('title')).toContain('idle, new session')
   })
 
   it('shows the state as a ring class, a "?" on a question, and marks the open session', () => {

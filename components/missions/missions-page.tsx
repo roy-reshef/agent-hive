@@ -25,7 +25,8 @@ import { projectLabel, sinceText } from '@/components/hive/hive-model'
 import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import { agentInitials } from '@/lib/hive/attention'
-import { countText, isLate, missionRows, needsYouState, stateText, type MissionRow } from '@/lib/hive/missions'
+import { collisionText, sameFolderAgents } from '@/lib/hive/collisions'
+import { countText, isLate, missionKey, missionName, missionRows, needsYouState, stateText, type MissionRow } from '@/lib/hive/missions'
 import { useMutedSessions } from '@/lib/hive/muted-sessions'
 import { useSeenSessions } from '@/lib/hive/seen-sessions'
 import { terminalHref } from '@/lib/terminal/terminal-link'
@@ -121,7 +122,7 @@ function newsText(row: MissionRow): string {
  * WHY the name is the link of the whole card: a link that holds the other
  * link (Session page) is not valid HTML; the name link covers the card instead.
  */
-function MissionCard({ row, nowMs, sessionHref }: { row: MissionRow; nowMs: number; sessionHref: string }) {
+function MissionCard({ row, nowMs, sessionHref, collision }: { row: MissionRow; nowMs: number; sessionHref: string; collision: string }) {
   const { mission, agent } = row
   const needsYou = needsYouState(row.state)
   const where = [mission.profile, projectLabel(mission.project), mission.branch].filter(Boolean).join(' · ')
@@ -137,12 +138,13 @@ function MissionCard({ row, nowMs, sessionHref }: { row: MissionRow; nowMs: numb
     <li className="mission-slot">
       <div className={cn('card mission-card', `is-${row.state}`)}>
         <div className="mission-head">
-          <span className="mission-initials" aria-hidden="true">{agentInitials(mission.name)}</span>
-          <Link href={missionHref(row, sessionHref)} className="mission-name">{mission.name}</Link>
+          <span className="mission-initials" aria-hidden="true">{agentInitials(missionName(mission))}</span>
+          <Link href={missionHref(row, sessionHref)} className="mission-name">{missionName(mission)}</Link>
           <span className={cn('mission-state', needsYou && 'is-needs-you', isLate(row) && 'is-late')}>
             {stateText(row)}
             {row.waitMs !== null && ` · ${sinceText(agent?.stateSince ?? null, nowMs)}`}
           </span>
+          {collision && <span className="mission-collision">{collision}</span>}
           <span className="mission-where">{where}</span>
         </div>
         <dl className="mission-facts">
@@ -175,6 +177,7 @@ export function MissionsPage() {
   const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs, muted)
   const rows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
   const sessionHrefOf = (row: MissionRow) => href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)
+  const collisions = sameFolderAgents(agents)
   const needYou = rows.filter((row) => needsYouState(row.state)).length
   const working = rows.filter((row) => row.state === 'working').length
 
@@ -187,14 +190,18 @@ export function MissionsPage() {
       {rows.length > 0 && <MissionTimeline rows={rows} nowMs={nowMs} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} />}
       {rows.length > 0 ? (
         <ul className="missions-list" aria-label="Missions">
-          {rows.map((row) => (
-            <MissionCard
-              key={`${row.mission.profile}\n${row.mission.name}`}
-              row={row}
-              nowMs={nowMs}
-              sessionHref={sessionHrefOf(row)}
-            />
-          ))}
+          {rows.map((row) => {
+            const others = row.agent ? collisions.get(row.agent.sessionId) : undefined
+            return (
+              <MissionCard
+                key={missionKey(row.mission)}
+                row={row}
+                nowMs={nowMs}
+                sessionHref={sessionHrefOf(row)}
+                collision={others ? collisionText(others) : ''}
+              />
+            )
+          })}
         </ul>
       ) : loading ? null : (
         <div className="card missions-empty">

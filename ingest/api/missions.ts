@@ -2,7 +2,9 @@
  * Missions API: GET /api/v1/missions
  *
  * WHAT: the missions, newest activity first. A mission is the root sessions
- * with the same name you gave (/rename) in one profile. For the newest
+ * with the same name you gave (/rename) in one profile. A live root session
+ * you did not name is a mission of its own (unnamed), so the page can show it
+ * while it needs you. For the newest
  * session of each: claude's latest recap, your last prompt, the agent's last
  * text reply, the start times of your prompts and the files it changed.
  * For all its sessions: the timeline of the last MISSION_TIMELINE_MS (the
@@ -20,7 +22,7 @@ import { Hono } from 'hono';
 import { homedir } from 'os';
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../db/index.js';
-import { updatedAtExpr } from './sessions.js';
+import { liveThresholdIso, updatedAtExpr } from './sessions.js';
 import { profileOfPath } from './profiles.js';
 import { signalsOf } from './live-agents.js';
 import { tmuxSocketFromEnv } from '../terminal/control.js';
@@ -46,6 +48,7 @@ interface MissionRow {
   source: string;
   project: string;
   name: string;
+  user_named: number;
   git_branch: string | null;
   file_path: string;
   cwd: string | null;
@@ -117,6 +120,7 @@ function buildMission(db: Database.Database, row: MissionRow, sessionIds: readon
 
   return {
     name: row.name,
+    ...(row.user_named ? {} : { unnamed: true as const }),
     profile: profileOfPath(row.file_path) ?? '',
     sessionId: row.id,
     project: row.project,
@@ -138,6 +142,9 @@ function buildMission(db: Database.Database, row: MissionRow, sessionIds: readon
  * @param db         - Open DB
  * @param nowMs      - Current time
  * @param paneIds    - Session ids that run in an agenthive tmux pane: in the list however old
+ *
+ * WHY the live window for unnamed sessions: the page shows one only while it
+ * needs you, and only a live agent can. The live agents use the same window.
  * @param source     - Optional provider id: only its sessions (the BFF scopes by its [tool])
  */
 export function listMissions(
@@ -146,21 +153,23 @@ export function listMissions(
   paneIds: readonly string[] = [],
   source?: TraceSource,
 ): MissionsResponse {
-  const recent = `${updatedAtExpr('s')} >= ?`;
+  const since = `${updatedAtExpr('s')} >= ?`;
+  const inPane = paneIds.length ? ` OR s.id IN (${paneIds.map(() => '?').join(', ')})` : '';
   const where = [
-    's.user_named = 1',
-    "COALESCE(s.name, '') != ''",
+    `((s.user_named = 1 AND COALESCE(s.name, '') != '' AND (${since}${inPane})) OR (s.user_named = 0 AND (${since}${inPane})))`,
     // A subagent is part of its root's mission.
     "COALESCE(s.relationship_type, 'root') != 'subagent'",
-    paneIds.length ? `(${recent} OR s.id IN (${paneIds.map(() => '?').join(', ')}))` : recent,
   ];
-  const params: string[] = [new Date(nowMs - MISSION_WINDOW_MS).toISOString(), ...paneIds];
+  const params: string[] = [
+    new Date(nowMs - MISSION_WINDOW_MS).toISOString(), ...paneIds,
+    liveThresholdIso(nowMs), ...paneIds,
+  ];
   if (source) {
     where.push('s.source = ?');
     params.push(source);
   }
   const rows = db.prepare(`
-    SELECT s.id, s.source, s.project, s.name, s.git_branch, s.file_path, s.cwd, s.recap, s.recap_at,
+    SELECT s.id, s.source, s.project, COALESCE(s.name, '') AS name, s.user_named, s.git_branch, s.file_path, s.cwd, s.recap, s.recap_at,
       ${updatedAtExpr('s')} AS updated_at
     FROM sessions s
     WHERE ${where.join(' AND ')}
@@ -168,9 +177,10 @@ export function listMissions(
   `).all(...params) as MissionRow[];
 
   // The rows come newest first, so the first row of a name is the mission's newest session.
+  // An unnamed session is its own mission: Claude's title is no name you chose.
   const byMission = new Map<string, { newest: MissionRow; sessionIds: string[] }>();
   for (const row of rows) {
-    const key = `${profileOfPath(row.file_path) ?? ''}\n${row.name}`;
+    const key = row.user_named ? `${profileOfPath(row.file_path) ?? ''}\n${row.name}` : `\n\n${row.id}`;
     const mission = byMission.get(key);
     if (mission) mission.sessionIds.push(row.id);
     else byMission.set(key, { newest: row, sessionIds: [row.id] });

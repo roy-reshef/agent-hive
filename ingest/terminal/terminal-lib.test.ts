@@ -66,6 +66,11 @@ describe('parsePaneList', () => {
     expect([...panes.keys()]).toEqual(['sess-1', 'sess-3']);
     expect(panes.get('sess-3')).toEqual({ paneId: '%3', tmuxSession: 'claude-c-9999', createdAtMs: 1763000002000, previousSessionIds: [] });
   });
+  it('reads the pane folder, and leaves it out when tmux gives none', () => {
+    const panes = parsePaneList('%1\tclaude-a-1f2e\tsess-1\t1763000000\t\t/work/app\n%2\tclaude-b-0000\tsess-2\t1763000001\t\t\n');
+    expect(panes.get('sess-1')?.cwd).toBe('/work/app');
+    expect(panes.get('sess-2')).not.toHaveProperty('cwd');
+  });
   it('reads the earlier session ids of a pane (after /clear or /resume)', () => {
     const panes = parsePaneList('%1\tclaude-a-1f2e\tsess-2\t1763000000\tsess-0 sess-1\n');
     expect(panes.get('sess-2')?.previousSessionIds).toEqual(['sess-0', 'sess-1']);

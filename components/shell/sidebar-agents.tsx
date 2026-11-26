@@ -7,16 +7,20 @@
  * red needs you, yellow spins while it works, orange has work going on
  * without you, green is idle. A "?" marks a question. A gray stop sign marks
  * an agent whose notifications you turned off (lib/hive/muted-sessions.ts):
- * its ring is never red. A click opens its session page with the terminal open.
+ * its ring is never red. A triangle marks an agent that shares its folder with
+ * another live agent (lib/hive/collisions.ts). A click opens its session page with the terminal open,
+ * or the New agent page of a claude that has no transcript yet.
  * WHY in the sidebar: you see every agent from any page, also while you type
  * in one agent's terminal, and you switch with one click.
  */
 
 import Link from 'next/link'
-import { OctagonMinus } from 'lucide-react'
+import { OctagonMinus, TriangleAlert } from 'lucide-react'
 import { agentLabel, projectLabel, sinceText } from '@/components/hive/hive-model'
 import { formatClock } from '@/components/shell/header-clock'
+import { newPagePath } from '@/components/terminal/new-agent'
 import { agentAttention, agentInitials, paneAgents, type Attention, type SeenSessions } from '@/lib/hive/attention'
+import { collisionText, sameFolderAgents } from '@/lib/hive/collisions'
 import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 import { profileColorStyle } from '@/lib/profiles/profile-color'
 import { terminalHref } from '@/lib/terminal/terminal-link'
@@ -68,6 +72,8 @@ interface SidebarAgentsProps {
   activeSessionId: string | null
   /** The session page path of a session id */
   sessionHref: (sessionId: string) => string
+  /** A page path below the tool, for the New agent page */
+  toolHref: (path: string) => string
   /** The time of the agents snapshot, for "time in state" */
   nowMs: number
   /** Right-click on an icon: the agent, its name and the icon element (for the End session menu) */
@@ -81,9 +87,11 @@ interface SidebarAgentsProps {
  * WHY the tile in the profile color: you see which profile each agent uses
  * without a hover. The ring on the black circle keeps the state.
  */
-export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessionHref, nowMs, onAgentMenu, profiles = [] }: SidebarAgentsProps) {
+export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessionHref, toolHref, nowMs, onAgentMenu, profiles = [] }: SidebarAgentsProps) {
   const shown = paneAgents(agents)
   if (shown.length === 0) return null
+  // WHY all agents: an agent outside agenthive tmux can share the folder too.
+  const collisions = sameFolderAgents(agents)
 
   return (
     <div className="sidebar-agents" role="group" aria-label="Agents">
@@ -96,18 +104,21 @@ export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessi
         const state = attentionText(agent, off ? agentAttention(agent, seen[agent.sessionId]) : attention)
         const since = sinceText(agent.stateSince, nowMs)
         const profileStyle = profileColorStyle(agent.profile, profiles)
+        const others = collisions.get(agent.sessionId)
+        const collision = others ? collisionText(others) : ''
         const details = [
           label,
           [projectLabel(agent.project), agent.profile].filter(Boolean).join(' · '),
           since ? `${state} for ${since}` : state,
           ...(off ? ['notifications off'] : []),
+          ...(collision ? [collision] : []),
         ]
         return (
           <Link
             key={agent.pane.id}
-            href={terminalHref(sessionHref(agent.sessionId))}
+            href={agent.newAgentName ? toolHref(newPagePath('claude', agent.newAgentName)) : terminalHref(sessionHref(agent.sessionId))}
             title={details.join('\n')}
-            aria-label={`${label}: ${state}${off ? ', notifications off' : ''}`}
+            aria-label={`${label}: ${state}${off ? ', notifications off' : ''}${collision ? `, ${collision}` : ''}`}
             className={cn('sidebar-nav-item sidebar-agent', `is-${attention}`, agent.sessionId === activeSessionId && 'is-active', profileStyle && 'has-profile')}
             style={profileStyle}
             onContextMenu={onAgentMenu && ((e) => {
@@ -118,6 +129,7 @@ export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessi
             <span className="sidebar-agent-initials" aria-hidden="true">{agentInitials(label)}</span>
             {attention === 'question' && <span className="sidebar-agent-badge" aria-hidden="true">?</span>}
             {off && <OctagonMinus className="sidebar-agent-muted" aria-hidden="true" />}
+            {collision && <TriangleAlert className="sidebar-agent-collision" aria-hidden="true" />}
           </Link>
         )
       })}

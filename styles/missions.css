@@ -304,6 +304,14 @@
   &.is-late { color: var(--status-warning); }
 }
 
+/* Collision warning: another live agent works in the same folder (lib/hive/collisions.ts). */
+.mission-collision {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--status-warning);
+}
+
 .mission-where {
   min-width: 0;
   margin-left: auto;

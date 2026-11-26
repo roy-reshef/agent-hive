@@ -123,6 +123,12 @@ export interface LiveAgent {
   jobs: BackgroundJob[];
   /** Its agenthive tmux pane; absent when it runs outside agenthive tmux (no terminal). */
   pane?: LivePane;
+  /**
+   * The tmux session name of a claude pane that has no transcript in the index
+   * yet, such as before its first prompt. Such an agent has only its pane and
+   * folder; its page is the New agent page of this name.
+   */
+  newAgentName?: string;
 }
 
 export interface LiveAgentsResponse {

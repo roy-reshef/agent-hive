@@ -4,7 +4,8 @@
  * WHAT: the live root sessions (LIVE rule: active or idle, last activity
  * within LIVE_WINDOW_MS and no exit record at the end of the transcript, or
  * a live pane in the agenthive tmux server) with
- * what each does now, its current and recent tools, loaded skills, live
+ * what each does now, then the claude panes that have no transcript yet (see
+ * paneOnlyAgents). For each: its current and recent tools, loaded skills, live
  * subagents and output rate. Accepts ?profile=.
  *
  * WHY its own endpoint: the Hive needs a few records per live session, not
@@ -29,6 +30,7 @@ import { capturePaneScreen, listSessionPanes, type SessionPane } from '../termin
 import {
   contextTokensOf,
   deriveLiveState,
+  paneOnlyAgents,
   toLiveTool,
   withPaneDialogs,
   type PaneDialogsSeen,
@@ -277,7 +279,37 @@ function buildLiveAgent(db: Database.Database, row: SessionRow, nowMs: number, s
 }
 
 /**
- * The live root sessions, newest first.
+ * The provider of the claudes in agenthive tmux panes.
+ * WHY: `agenthive claude` starts Claude Code, so a pane with no transcript yet
+ * is a Claude Code agent.
+ */
+const PANE_SOURCE: TraceSource = 'claude-code';
+
+/**
+ * The agents of the panes whose session id has no row in the DB (see paneOnlyAgents).
+ *
+ * WHY only with no profile filter: such a pane has no transcript, so its
+ * profile is not known. The list of all profiles has it, as the sidebar uses.
+ *
+ * @param db         - Open DB
+ * @param panes      - Session id -> pane
+ * @param allProfile - True when the request has no profile filter
+ * @param source     - Optional provider id of the request
+ */
+function newPaneAgents(
+  db: Database.Database,
+  panes: ReadonlyMap<string, SessionPane>,
+  allProfile: boolean,
+  source?: TraceSource,
+): LiveAgent[] {
+  if (!allProfile || panes.size === 0 || (source && source !== PANE_SOURCE)) return [];
+  const ids = [...panes.keys()];
+  const known = db.prepare(`SELECT id FROM sessions WHERE id IN (${ids.map(() => '?').join(', ')})`).all(...ids) as Array<{ id: string }>;
+  return paneOnlyAgents(panes, new Set(known.map((row) => row.id)));
+}
+
+/**
+ * The live root sessions, newest first, then the panes with no transcript.
  *
  * @param db             - Open DB
  * @param nowMs          - Current time
@@ -325,8 +357,9 @@ export function listLiveAgents(
 
   // A pane proves the process runs; without one, an exit record ends the session at once.
   const running = rows.filter((row) => panes.has(row.id) || !signalsOf(row.source).exitedFromTail(readTailLines(row.file_path)));
+  const agents = running.map((row) => buildLiveAgent(db, row, nowMs, signalsOf(row.source), panes.get(row.id)));
   return {
-    agents: withPanes(running.map((row) => buildLiveAgent(db, row, nowMs, signalsOf(row.source), panes.get(row.id))), panes),
+    agents: withPanes([...agents, ...newPaneAgents(db, panes, filter === null, source)], panes),
     generatedAt: new Date(nowMs).toISOString(),
   };
 }

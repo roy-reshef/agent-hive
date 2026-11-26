@@ -117,6 +117,7 @@ function SidebarNavInner() {
         muted={muted}
         activeSessionId={activeSessionId}
         sessionHref={(sessionId) => href(`/sessions/${encodeURIComponent(sessionId)}`)}
+        toolHref={href}
         nowMs={generatedAt ? Date.parse(generatedAt) : 0}
         onAgentMenu={(agent, label, icon) => setAgentMenu({ sessionId: agent.sessionId, label, icon })}
         profiles={profiles}
