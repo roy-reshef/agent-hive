@@ -491,3 +491,135 @@
   background: var(--accent-foreground);
   transform: translateX(12px);
 }
+
+/* Dialog answer (components/hive/dialog-answer.tsx): an agent's permission
+   prompt or question, with a button for each option and a field for your own
+   text. On a Missions card and in the Chat tab of the bottom panel.
+   WHY the text scrolls: a diff or a plan can be long; the buttons stay in view. */
+.dialog-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dialog-answer-text {
+  max-height: 12em;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  font: 12px/1.45 var(--font-mono), ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  background: var(--surface-soft);
+  border-radius: var(--r-inner);
+}
+
+.dialog-answer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dialog-answer-option {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--r-inner);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.dialog-answer-option:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.dialog-answer-option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* WHY two lines: a label can hold a long path; the button title has all of it. */
+.dialog-answer-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.dialog-answer-detail {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.dialog-answer-say {
+  display: flex;
+  gap: 6px;
+}
+
+.dialog-answer-field {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  outline: none;
+}
+
+.dialog-answer-field:focus {
+  border-color: var(--accent);
+}
+
+/* WHY: the reset fades placeholders to 50%, which fails contrast. */
+.dialog-answer-field::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+.dialog-answer-send {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.dialog-answer-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.dialog-answer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.dialog-answer-status {
+  color: var(--muted-foreground);
+
+  &.is-sent { color: var(--status-success); }
+  &.is-error { color: var(--destructive); }
+}
+
+.dialog-answer-link {
+  margin-left: auto;
+  color: var(--accent);
+}

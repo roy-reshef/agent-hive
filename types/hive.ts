@@ -83,6 +83,34 @@ export interface LivePane {
   createdAt: string | null;
 }
 
+/** One option of a dialog on a claude pane. */
+export interface DialogOption {
+  /** The number key that picks it, such as "1" */
+  key: string;
+  /** Its text, as the pane shows it */
+  label: string;
+  /** The lines under a question choice: its description */
+  detail?: string;
+}
+
+/**
+ * A permission prompt or a question on a claude pane, as the dashboard shows
+ * and answers it. Read from the pane screen (the provider's readDialog).
+ */
+export interface DialogView {
+  kind: 'permission' | 'question';
+  /** The dialog text above its options, as the pane shows it */
+  text: string;
+  /** The options to show as buttons: every option of a permission prompt, the choices of a question */
+  options: DialogOption[];
+  /** The option that takes your own text: "Type something." of a question, "No" of a permission prompt */
+  textKey?: string;
+  /** False for a dialog that needs more than one key: several questions, or many choices at once */
+  answerable: boolean;
+  /** A hash of the dialog: the answer route types only when the pane still shows the same dialog */
+  signature: string;
+}
+
 export interface LiveAgent {
   sessionId: string;
   /** Project path (the session cwd); the key for the bee's hole. */
@@ -123,6 +151,8 @@ export interface LiveAgent {
   jobs: BackgroundJob[];
   /** Its agenthive tmux pane; absent when it runs outside agenthive tmux (no terminal). */
   pane?: LivePane;
+  /** The dialog its pane shows while it waits for you; absent when none can be read. */
+  dialog?: DialogView;
   /**
    * The tmux session name of a claude pane that has no transcript in the index
    * yet, such as before its first prompt. Such an agent has only its pane and

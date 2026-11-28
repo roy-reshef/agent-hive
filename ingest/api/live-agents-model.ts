@@ -11,7 +11,7 @@
  * @module ingest/api/live-agents-model
  */
 
-import type { LiveAgent, LiveState, LiveTool, WaitingReason } from '../../types/hive.js';
+import type { DialogView, LiveAgent, LiveState, LiveTool, WaitingReason } from '../../types/hive.js';
 import type { LiveSignals } from '../providers/types.js';
 import type { SessionPane } from '../terminal/tmux.js';
 
@@ -123,11 +123,13 @@ export type PaneDialogsSeen = Map<string, { dialog: PaneDialog; since: string }>
 
 /**
  * The agents, with each one whose pane shows a dialog marked as waiting for
- * you: for permission (a tool or a plan) or for a question.
+ * you: for permission (a tool or a plan) or for a question. Each such agent
+ * also gets the dialog itself (viewOf), so the dashboard can show and answer it.
  *
  * WHAT: reads the screen of every pane agent that the transcript shows as
- * working (thinking or using a tool). The state starts when this dialog was
- * first seen; `seen` keeps that time from one read to the next.
+ * working (thinking or using a tool), or as asking you. The state starts when
+ * this dialog was first seen; `seen` keeps that time from one read to the
+ * next. An agent the transcript shows as asking keeps its own state and time.
  * WHY every working agent, not only one with a tool: claude writes a
  * question to the transcript only after you answer, so the transcript shows
  * that agent as thinking while it waits.
@@ -139,6 +141,7 @@ export type PaneDialogsSeen = Map<string, { dialog: PaneDialog; since: string }>
  * @param dialogOf - The provider's dialog check for one agent's screen
  * @param seen     - The dialogs seen so far; updated for the agents read
  * @param nowIso   - The time of this read
+ * @param viewOf   - The provider's dialog reader for one agent's screen
  */
 export async function withPaneDialogs(
   agents: LiveAgent[],
@@ -146,22 +149,27 @@ export async function withPaneDialogs(
   dialogOf: (agent: LiveAgent, screen: string) => PaneDialog | null,
   seen: PaneDialogsSeen,
   nowIso: string,
+  viewOf: (agent: LiveAgent, screen: string) => DialogView | null = () => null,
 ): Promise<LiveAgent[]> {
   return Promise.all(agents.map(async (agent) => {
-    if (agent.state === 'waiting' || !agent.pane) {
+    const asks = agent.state === 'waiting' && (agent.waitingReason === 'question' || agent.waitingReason === 'permission');
+    if ((agent.state === 'waiting' && !asks) || !agent.pane) {
       seen.delete(agent.sessionId);
       return agent;
     }
     const screen = await screenOf(agent.pane.id);
     const dialog = screen ? dialogOf(agent, screen) : null;
-    if (!dialog) {
+    if (!screen || !dialog) {
       seen.delete(agent.sessionId);
       return agent;
     }
+    const view = viewOf(agent, screen);
+    const withView = view ? { ...agent, dialog: view } : agent;
+    if (asks) return withView;
     const before = seen.get(agent.sessionId);
     const since = before?.dialog === dialog ? before.since : nowIso;
     seen.set(agent.sessionId, { dialog, since });
-    return { ...agent, state: 'waiting' as const, waitingReason: dialog, stateSince: since };
+    return { ...withView, state: 'waiting' as const, waitingReason: dialog, stateSince: since };
   }));
 }
 

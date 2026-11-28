@@ -78,6 +78,7 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
   const endSession = vi.fn<TerminalDeps['endSession']>(async () => ({ forced: false }));
   const runningJobs = vi.fn<TerminalDeps['runningJobs']>((id) => (id === 'sess-1' ? RUNNING_JOBS : []));
   const sendStopRequest = vi.fn<TerminalDeps['sendStopRequest']>(async () => ({ sent: true as const }));
+  const answerDialog = vi.fn<TerminalDeps['answerDialog']>(async () => ({ sent: true as const }));
   const closeShell = vi.fn<TerminalDeps['closeShell']>(async (name) => name === 'term-app-ab12');
   const deps: TerminalDeps = {
     token: TOKEN,
@@ -105,9 +106,10 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
       : { error: `No such directory: ${String(folder)}`, status: 404 }),
     runningJobs,
     sendStopRequest,
+    answerDialog,
     ...overrides,
   };
-  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, closeShell };
+  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, answerDialog, closeShell };
 }
 
 /**
@@ -489,6 +491,52 @@ describe('POST /api/v1/sessions/:id/jobs/cancel', () => {
     const notInTmux = cancel('sess-2', { key: 'toolu_cron' });
     expect((await notInTmux.res).status).toBe(404);
     expect(notInTmux.routes.sendStopRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/v1/sessions/:id/answer', () => {
+  const SIGNATURE = '0123456789abcdef';
+  const answer = (id: string, body: unknown, headers: Record<string, string> = auth, deps: Partial<TerminalDeps> = {}) => {
+    const routes = setup(deps);
+    const init = { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    return { routes, res: routes.app.request(`/api/v1/sessions/${id}/answer`, init) };
+  };
+
+  it('answers the dialog in the session pane, with the text when there is one', async () => {
+    const { routes, res } = answer('sess-1', { signature: SIGNATURE, key: '3', text: 'Run the unit tests only' });
+    expect(await (await res).json()).toEqual({ sent: true });
+    expect(routes.answerDialog).toHaveBeenCalledWith('sess-1', '%1', { signature: SIGNATURE, key: '3', text: 'Run the unit tests only' });
+    const keyOnly = answer('sess-1', { signature: SIGNATURE, key: '1' });
+    await keyOnly.res;
+    expect(keyOnly.routes.answerDialog).toHaveBeenCalledWith('sess-1', '%1', { signature: SIGNATURE, key: '1' });
+  });
+  it('passes on why nothing was typed', async () => {
+    const { res } = answer('sess-1', { signature: SIGNATURE, key: '1' }, auth, { answerDialog: async () => ({ error: 'The dialog changed.' }) });
+    const reply = await res;
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toEqual({ error: 'The dialog changed.' });
+  });
+  it('refuses a bad signature, key or text', async () => {
+    for (const body of [
+      { signature: 'abc', key: '1' },
+      { signature: SIGNATURE, key: 'Enter' },
+      { signature: SIGNATURE, key: '3', text: 'two\nlines' },
+      { signature: SIGNATURE, key: '3', text: '' },
+      { signature: SIGNATURE, key: '3', text: 'x'.repeat(2001) },
+    ]) {
+      const { routes, res } = answer('sess-1', body);
+      expect((await res).status).toBe(400);
+      expect(routes.answerDialog).not.toHaveBeenCalled();
+    }
+  });
+  it('refuses no token, control off, a bad id, and a session not in tmux', async () => {
+    const body = { signature: SIGNATURE, key: '1' };
+    expect((await answer('sess-1', body, {}).res).status).toBe(401);
+    expect((await answer('sess-1', body, auth, { token: null }).res).status).toBe(403);
+    expect((await answer('a%20b', body).res).status).toBe(400);
+    const notInTmux = answer('sess-2', body);
+    expect((await notInTmux.res).status).toBe(404);
+    expect(notInTmux.routes.answerDialog).not.toHaveBeenCalled();
   });
 });
 

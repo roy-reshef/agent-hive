@@ -1,8 +1,8 @@
 /**
  * BFF for agent control: can the dashboard start a claude, start one, ask
  * how a new one is, start, list and close plain shells, list folders for its
- * dialog, end a session, cancel a job of a session, and continue a session
- * that has no claude in tmux.
+ * dialog, end a session, cancel a job of a session, answer the dialog of a
+ * session, and continue a session that has no claude in tmux.
  *
  * WHAT: checks a browser request, adds the control token, and passes the
  * ingest answer through with its status and error text.
@@ -30,8 +30,12 @@ import { controlHeaders, isTrustedControlRequest } from '@/lib/agent-tools/termi
 import { jsonError } from '@/lib/agent-tools/bff-route'
 import {
   AGENT_NAME_REGEX,
+  DIALOG_KEY_REGEX,
+  DIALOG_SIGNATURE_REGEX,
   JOB_KEY_REGEX,
   SHELL_NAME_REGEX,
+  isAnswerText,
+  type AnswerDialogRequest,
   type CancelJobRequest,
   type ContinueRequest,
   type NewAgentRequest,
@@ -240,6 +244,31 @@ export async function cancelJob(request: NextRequest, tool: string, sessionId: s
     return jsonError(error, code)
   }
   return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/jobs/cancel`, 'POST', { key: body.key })
+}
+
+/**
+ * POST: answer the permission prompt or question on the session's pane
+ * (AnswerDialogRequest). Ingest types only while the pane still shows the
+ * dialog with this signature, and passes its reason on when it did not.
+ *
+ * WHY the body is built again: only the three known fields go to ingest.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function answerDialog(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<Record<keyof AnswerDialogRequest, unknown>> | null
+  const { signature, key, text } = body ?? {}
+  if (typeof signature !== 'string' || !DIALOG_SIGNATURE_REGEX.test(signature)) return jsonError('Invalid request', 400)
+  if (typeof key !== 'string' || !DIALOG_KEY_REGEX.test(key)) return jsonError('Invalid request', 400)
+  if (text !== undefined && !isAnswerText(text)) return jsonError('Your text must be one line of up to 2000 characters', 400)
+  const denied = await refuseSession(tool, sessionId)
+  if (denied) return denied
+  const answer: AnswerDialogRequest = { signature, key, ...(text !== undefined ? { text } : {}) }
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/answer`, 'POST', answer)
 }
 
 /**

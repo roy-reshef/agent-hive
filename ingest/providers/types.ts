@@ -18,7 +18,7 @@
  */
 
 import type Database from 'better-sqlite3';
-import type { BackgroundJob, ToolFamily } from '@/types/hive';
+import type { BackgroundJob, DialogView, ToolFamily } from '@/types/hive';
 import type { MissionTimeline } from '@/types/missions';
 import type { TraceMessage, TraceSource } from '@/types/trace';
 import type {
@@ -100,6 +100,10 @@ export interface LiveSignals {
   showsApprovalDialog(screen: string): boolean;
   /** True when a terminal screen shows a question that waits for the user's answer. */
   showsQuestionDialog(screen: string): boolean;
+  /** The permission prompt or question on a terminal screen, to show and answer it; null when none can be read. */
+  readDialog(screen: string): DialogView | null;
+  /** True when a terminal screen shows the place for the user's own text, after the key of the dialog's text option. */
+  answerFieldOpen(screen: string, dialog: Pick<DialogView, 'kind' | 'textKey'>): boolean;
   /** Skills the session loaded since its last compaction. */
   loadedSkills(db: Database.Database, sessionId: string): string[];
   /** Background jobs, crons and a pending wake-up of a session. */

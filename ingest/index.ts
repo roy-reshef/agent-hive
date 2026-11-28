@@ -14,7 +14,7 @@ import { deleteSessionsOutsideRetention, reclaimFreeSpace, retentionCutoffIso } 
 import { sessionsRoutes } from './api/sessions.js';
 import { profilesRoutes } from './api/profiles.js';
 import { planUsageRoutes } from './api/plan-usage.js';
-import { liveAgentsRoutes } from './api/live-agents.js';
+import { liveAgentsRoutes, signalsOfSession } from './api/live-agents.js';
 import { missionsRoutes } from './api/missions.js';
 import { turnsRoutes } from './api/turns.js';
 import { overviewRoutes } from './api/overview.js';
@@ -27,8 +27,8 @@ import { profileOfPath } from './api/profiles.js';
 import { indexRetentionDays } from './config/claude-cleanup.js';
 import { eventsRoutes } from './api/routes/events.js';
 import { createTerminalRoutes, defaultTerminalDeps } from './api/terminal.js';
-import { watchPanes } from './terminal/pane-watch.js';
-import { listSessionPanes } from './terminal/tmux.js';
+import { paneStateKey, watchPanes } from './terminal/pane-watch.js';
+import { capturePaneScreen, listSessionPanes } from './terminal/tmux.js';
 import { tmuxSocketFromEnv } from './terminal/control.js';
 import packageJson from '../package.json';
 import { createWatcher } from './src/watcher.js';
@@ -219,9 +219,13 @@ export async function start(): Promise<void> {
     // Store context before background initialization so routes/health can answer.
     context = { config, db, server, sseManager, watcher: null, syncScheduler, syncState };
 
-    // The pages learn at once when a claude pane starts, ends or changes session.
+    // The pages learn at once when a claude pane starts, ends, changes session, or shows or closes a dialog.
     const socket = tmuxSocketFromEnv();
-    stopPaneWatch = watchPanes(() => listSessionPanes(socket), () => sseManager.emit('panes_changed', {}));
+    const dialogOf = async (sessionId: string, paneId: string) => {
+      const screen = await capturePaneScreen(socket, paneId);
+      return screen ? signalsOfSession(getDatabase(), sessionId).readDialog(screen)?.signature ?? null : null;
+    };
+    stopPaneWatch = watchPanes(() => paneStateKey(() => listSessionPanes(socket), dialogOf), () => sseManager.emit('panes_changed', {}));
 
     logger.info(`Ingest service listening on port ${config.port}`);
     logger.debug(`Health check: http://${config.host}:${config.port}/health`);

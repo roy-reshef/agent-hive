@@ -21,12 +21,16 @@
  * order you pinned them; one that is active is also a card. Each card has a
  * pin button. A press on a pinned mission that does not run in agenthive
  * tmux resumes it, then opens its terminal (the New agent page).
+ * A card whose agent shows a permission prompt or a question holds the
+ * dialog with a button for each option and a field for your own text
+ * (DialogAnswer), and is two rows high, so it fits in the short card.
  */
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { projectLabel, sinceText } from '@/components/hive/hive-model'
+import { DialogAnswer } from '@/components/hive/dialog-answer'
 import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import { agentInitials } from '@/lib/hive/attention'
@@ -152,9 +156,11 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
     agoText(mission.recap?.at, nowMs),
     row.promptsAfterRecap ? `${countText(row.promptsAfterRecap, 'prompt', 'prompts')} after it` : '',
   ].filter(Boolean).join(' · ')
+  // Only a dialog that needs you: a muted mission keeps its dialog in its terminal.
+  const dialog = row.state === 'question' || row.state === 'permission' ? agent?.dialog : undefined
 
   return (
-    <li className="mission-slot">
+    <li className={cn('mission-slot', dialog && 'has-dialog')}>
       <div className={cn('card mission-card', `is-${row.state}`)}>
         <div className="mission-head">
           <span className="mission-initials" aria-hidden="true">{agentInitials(missionName(mission))}</span>
@@ -168,6 +174,16 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
           <span className="mission-where">{where}</span>
           <PinButton toolId={toolId} sessionId={mission.sessionId} name={missionName(mission)} pinned={Boolean(mission.pinnedAt)} />
         </div>
+        {dialog && agent && (
+          <DialogAnswer
+            key={dialog.signature}
+            toolId={toolId}
+            sessionId={agent.sessionId}
+            dialog={dialog}
+            className="mission-dialog"
+            link={<Link href={missionHref(row, sessionHref)} className="dialog-answer-link">Open terminal</Link>}
+          />
+        )}
         <dl className="mission-facts">
           {mission.recap && <Fact label="Recap" text={mission.recap.text} note={recapNote} />}
           {mission.lastAsk && <Fact label="You asked" text={mission.lastAsk.text} note={agoText(mission.lastAsk.at, nowMs)} />}

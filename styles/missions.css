@@ -226,6 +226,17 @@
   min-width: 0;
 }
 
+/* A card with a dialog you can answer is two rows high, so the dialog, its
+   buttons and the facts fit in the short card. */
+.mission-slot.has-dialog {
+  grid-row: span 2;
+}
+
+/* WHY position: it lies over the name link's cover, so a press answers and does not open the terminal. */
+.mission-dialog {
+  position: relative;
+}
+
 /* The ring color of a mission's initials, on its card and on its shelf item. */
 :is(.mission-card, .pinned-item) {
   --mission-ring: var(--agent-idle);

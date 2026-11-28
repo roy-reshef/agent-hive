@@ -31,6 +31,7 @@ vi.mock('@/components/terminal/continue-session', () => ({ startContinue: nav.st
 import { formatClock } from '@/components/shell/header-clock'
 import { TIMELINE_SPAN_STORAGE_KEY } from '@/components/missions/mission-timeline'
 import { filesText, MISSION_FILES_SHOWN, MissionsPage } from '@/components/missions/missions-page'
+import { MUTED_STORAGE_KEY } from '@/lib/hive/muted-sessions'
 import { SEEN_STORAGE_KEY } from '@/lib/hive/seen-sessions'
 import { useProfileStore } from '@/stores/profile-store'
 
@@ -133,6 +134,28 @@ describe('MissionsPage', () => {
     expect(cards.map((card) => card.querySelector('.mission-collision')?.textContent ?? '')).toEqual([
       'same folder as backlog', 'same folder as build', '',
     ])
+  })
+
+  it('puts the dialog of a mission that waits for your answer on its card, two rows high; not on a muted one', () => {
+    const dialog = {
+      kind: 'permission', text: 'Bash command\nnpm test', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }],
+      textKey: '2', answerable: true, signature: '0123456789abcdef',
+    }
+    const waiting = (sessionId: string) => ({
+      sessionId, name: sessionId, project: '/work/app', state: 'waiting', waitingReason: 'permission', stateSince: ago(2), jobs: [],
+      pane: { id: `%${sessionId.length}`, createdAt: null }, dialog,
+    })
+    window.localStorage.setItem(MUTED_STORAGE_KEY, JSON.stringify({ quiet: NOW }))
+    missions.data = { missions: [mission('asks'), mission('quiet')] }
+    feed.agents = [waiting('asks'), waiting('quiet')]
+    render(<MissionsPage />)
+    const cards = within(screen.getByRole('list', { name: 'Missions' })).getAllByRole('listitem')
+    const cardOf = (name: string) => cards.find((card) => card.querySelector('.mission-name')?.textContent === name) as HTMLElement
+    expect(cardOf('asks').className).toContain('has-dialog')
+    expect(within(cardOf('asks')).getByRole('button', { name: '1. Yes' })).toBeTruthy()
+    expect(within(cardOf('asks')).getByRole('link', { name: 'Open terminal' }).getAttribute('href')).toBe('/claude-code/sessions/asks?terminal=1')
+    expect(cardOf('quiet').className).not.toContain('has-dialog')
+    expect(within(cardOf('quiet')).queryByRole('button', { name: '1. Yes' })).toBeNull()
   })
 
   it('puts the mission that needs you first, with its state, its facts and what changed', () => {

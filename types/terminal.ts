@@ -151,3 +151,38 @@ export interface CancelJobRequest {
 export interface CancelJobResponse {
   sent: true
 }
+
+/** A dialog signature (DialogView.signature): 16 hex digits. */
+export const DIALOG_SIGNATURE_REGEX = /^[0-9a-f]{16}$/
+/** A dialog option key: its number. */
+export const DIALOG_KEY_REGEX = /^[0-9]{1,2}$/
+/** Most characters of your own answer to a dialog. */
+export const ANSWER_TEXT_MAX = 2000
+
+/** The body of POST /sessions/:id/answer. */
+export interface AnswerDialogRequest {
+  /** The signature of the dialog the page showed */
+  signature: string
+  /** The option to pick: its number key */
+  key: string
+  /** Your own answer, typed after the key; only with the dialog's textKey */
+  text?: string
+}
+
+/** The answer to POST /sessions/:id/answer: the key, and the text, went into the pane. */
+export interface AnswerDialogResponse {
+  sent: true
+}
+
+/**
+ * True when a text can go into a claude pane as your own answer to a dialog.
+ *
+ * WHAT: one line of 1 to ANSWER_TEXT_MAX characters with no control characters.
+ * WHY one line: an Enter in the text sends half the answer.
+ * WHY no control characters: they are keys in claude; Esc cancels the dialog.
+ *
+ * @param text - The text from the request
+ */
+export function isAnswerText(text: unknown): text is string {
+  return typeof text === 'string' && text.trim() !== '' && text.length <= ANSWER_TEXT_MAX && !/[\x00-\x1f\x7f]/.test(text)
+}

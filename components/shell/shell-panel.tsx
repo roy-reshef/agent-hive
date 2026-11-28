@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { PanelBottom } from 'lucide-react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { useHiveFeed } from '@/components/hive/hive-feed'
-import { HiveLog } from '@/components/hive/hive-page'
+import { ChatTab } from '@/components/hive/chat-tab'
 import { HivePanel, usePanelOpen } from '@/components/hive/hive-panel'
 import { jobRows, JobsTab } from '@/components/hive/jobs-tab'
 import { Rankings } from '@/components/hive/rankings'
@@ -29,7 +29,8 @@ export function chatLineHref(pathname: string, hivePath: string, sessionPath: st
 
 /**
  * The bottom panel of the shell, on every page: Token usage, Models &
- * projects, Chat (the hive log from the shared hive feed), and Jobs.
+ * projects, Chat (the hive log from the shared hive feed, and the dialogs
+ * that wait for your answer), and Jobs.
  *
  * @param containerRef - The column of the page and the panel, for the height limit
  */
@@ -56,7 +57,7 @@ export function ShellPanel({ containerRef }: { containerRef: RefObject<HTMLDivEl
       events={events}
       usage={<TokenUsage toolId={toolId} />}
       rankings={<Rankings toolId={toolId} />}
-      chat={<HiveLog events={events} onSelect={onSelect} />}
+      chat={<ChatTab events={events} onSelect={onSelect} />}
       jobs={definition.ui.features.jobs ? <JobsTab /> : undefined}
       jobCount={jobCount}
     />

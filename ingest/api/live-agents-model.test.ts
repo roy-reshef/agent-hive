@@ -459,6 +459,21 @@ describe('withPaneDialogs', () => {
     expect(screenOf.mock.calls.map(([paneId]) => paneId)).toEqual(['%1', '%2', '%3']);
   });
 
+  it('adds the dialog the pane shows, also to an agent the transcript shows as asking', async () => {
+    const view = { kind: 'question' as const, text: 'Which color?', options: [], answerable: true, signature: '0123456789abcdef' };
+    const asking = { ...agent('q', 'waiting', '%5'), waitingReason: 'question' as const };
+    const agents = await withPaneDialogs(
+      [agent('c', 'thinking', '%3'), asking, agent('b', 'tool', '%2')],
+      async (paneId) => (paneId === '%2' ? 'running' : QUESTION), dialogOf, new Map(), '2026-11-21T10:05:00.000Z',
+      () => view,
+    );
+    expect(agents.map((a) => [a.sessionId, a.state, a.waitingReason, a.stateSince, a.dialog])).toEqual([
+      ['c', 'waiting', 'question', '2026-11-21T10:05:00.000Z', view],
+      ['q', 'waiting', 'question', '2026-11-21T10:00:00.000Z', view],
+      ['b', 'tool', undefined, '2026-11-21T10:00:00.000Z', undefined],
+    ]);
+  });
+
   it('keeps the time a dialog was first seen, and starts again for a new dialog', async () => {
     const seen: PaneDialogsSeen = new Map();
     let screen = QUESTION;

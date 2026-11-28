@@ -95,7 +95,7 @@ export function signalsOf(source: string): LiveSignals {
  * @param db        - Open DB
  * @param sessionId - The session
  */
-function signalsOfSession(db: Database.Database, sessionId: string): LiveSignals {
+export function signalsOfSession(db: Database.Database, sessionId: string): LiveSignals {
   const row = db.prepare('SELECT source FROM sessions WHERE id = ?').get(sessionId) as { source: string } | undefined;
   return signalsOf(row?.source ?? '');
 }
@@ -388,6 +388,7 @@ liveAgentsRoutes.get('/api/v1/live-agents', async (c) => {
     },
     paneDialogsSeen,
     result.generatedAt,
+    (agent, screen) => signalsOfSession(db, agent.sessionId).readDialog(screen),
   );
   return c.json({ ...result, agents });
 });

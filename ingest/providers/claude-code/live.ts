@@ -16,6 +16,7 @@ import type Database from 'better-sqlite3';
 import type { BackgroundJob } from '@/types/hive';
 import type { MissionJob, MissionTimeline } from '@/types/missions';
 import type { BackgroundWork, LiveSignals } from '../types';
+import { answerFieldOpen, readDialog } from './dialog';
 import { SCHEDULED_RUN_PREFIX, scheduledRunOf } from './parser';
 import { readTurnSpans } from './timeline';
 import { mcpServerName, toolFamily, toolInputSummary } from './tools';
@@ -597,6 +598,8 @@ export const claudeLiveSignals: LiveSignals = {
   contextWindowFor,
   showsApprovalDialog,
   showsQuestionDialog,
+  readDialog,
+  answerFieldOpen,
   loadedSkills,
   readBackground,
   readTimeline,

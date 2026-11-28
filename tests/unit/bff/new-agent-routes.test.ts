@@ -17,6 +17,7 @@ import { GET as getShellStream } from '@/app/api/agent-tools/[tool]/shells/[name
 import { POST as postShellClose } from '@/app/api/agent-tools/[tool]/shells/[name]/close/route'
 import { POST as postEnd } from '@/app/api/agent-tools/[tool]/sessions/[sessionId]/end/route'
 import { POST as postCancel } from '@/app/api/agent-tools/[tool]/sessions/[sessionId]/jobs/cancel/route'
+import { POST as postAnswer } from '@/app/api/agent-tools/[tool]/sessions/[sessionId]/answer/route'
 import { GET as getDirs } from '@/app/api/agent-tools/[tool]/dirs/route'
 import { CONTROL_TOKEN_HEADER } from '@/types/terminal'
 
@@ -297,5 +298,50 @@ describe('cancel job route', () => {
     const gone = await post({ key: 'toolu_1' })
     expect(gone.status).toBe(409)
     expect(await gone.json()).toEqual({ error: 'This job does not run any more' })
+  })
+})
+
+describe('answer dialog route', () => {
+  const ANSWER_URL = 'http://127.0.0.1:3030/api/agent-tools/claude-code/sessions/s-1/answer'
+  const answerParams = { params: Promise.resolve({ tool: 'claude-code', sessionId: 's-1' }) }
+  const SIGNATURE = '0123456789abcdef'
+  const post = (body: unknown, headers: Record<string, string> = OWN_PAGE) =>
+    postAnswer(new NextRequest(ANSWER_URL, { method: 'POST', headers, body: JSON.stringify(body) }), answerParams)
+
+  /** A fake ingest: the session lookup answers with `source`; the answer route with `answer`. */
+  function stubAnswerIngest(source: string, answer: { status: number; body: unknown }) {
+    const fetchSpy = vi.fn(async (url: string) =>
+      url.endsWith('/answer') ? Response.json(answer.body, { status: answer.status }) : Response.json({ id: 's-1', source }))
+    vi.stubGlobal('fetch', fetchSpy)
+    return fetchSpy
+  }
+
+  it('passes only the signature, the key and the text on, with the token', async () => {
+    const fetchSpy = stubAnswerIngest('claude-code', { status: 200, body: { sent: true } })
+    const res = await post({ signature: SIGNATURE, key: '3', text: 'Run the unit tests only', keys: 'Escape' })
+    expect(await res.json()).toEqual({ sent: true })
+    const [url, init] = fetchSpy.mock.calls[1] as unknown as [string, RequestInit]
+    expect(url).toBe('http://127.0.0.1:8078/api/v1/sessions/s-1/answer')
+    expect(JSON.parse(String(init.body))).toEqual({ signature: SIGNATURE, key: '3', text: 'Run the unit tests only' })
+    expect((init.headers as Record<string, string>)[CONTROL_TOKEN_HEADER]).toBe(TOKEN)
+  })
+
+  it("refuses another site, a bad key and a text of two lines without calling ingest, and passes ingest's reason on", async () => {
+    const fetchSpy = stubAnswerIngest('claude-code', { status: 409, body: { error: 'The dialog changed. Look at it again, then answer.' } })
+    expect((await post({ signature: SIGNATURE, key: '1' }, { host: '127.0.0.1:3030', origin: 'http://evil.example' })).status).toBe(403)
+    expect((await post({ signature: SIGNATURE, key: 'Enter' })).status).toBe(400)
+    expect((await post({ signature: SIGNATURE, key: '3', text: 'a\nb' })).status).toBe(400)
+    expect((await post({ signature: 'x', key: '1' })).status).toBe(400)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    const changed = await post({ signature: SIGNATURE, key: '1' })
+    expect(changed.status).toBe(409)
+    expect(await changed.json()).toEqual({ error: 'The dialog changed. Look at it again, then answer.' })
+  })
+
+  it('refuses a session of another tool', async () => {
+    const fetchSpy = stubAnswerIngest('codex', { status: 200, body: { sent: true } })
+    const res = await post({ signature: SIGNATURE, key: '1' })
+    expect(res.status).toBeGreaterThanOrEqual(400)
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith('/answer'))).toBe(false)
   })
 })

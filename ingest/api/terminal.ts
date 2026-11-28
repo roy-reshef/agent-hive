@@ -23,6 +23,10 @@
  *   POST /api/v1/sessions/:id/jobs/cancel       CancelJobRequest: ask the session's claude to
  *                                               stop one job (CancelJobResponse; see
  *                                               terminal/job-cancel.ts)
+ *   POST /api/v1/sessions/:id/answer            AnswerDialogRequest: answer the permission prompt
+ *                                               or question on the session's pane, when it still
+ *                                               shows that dialog (AnswerDialogResponse; see
+ *                                               terminal/dialog-answer.ts)
  *   GET  /api/v1/sessions/:id/continue          ContinueOptions: for a session without a claude in
  *                                               tmux, its folder and whether it can resume
  *   POST /api/v1/sessions/:id/continue          ContinueRequest: resume it, or start a new claude
@@ -54,8 +58,13 @@ import {
   TERMINAL_MAX_INPUT_CHARS,
   TERMINAL_MIN_CELLS,
   AGENT_NAME_REGEX,
+  DIALOG_KEY_REGEX,
+  DIALOG_SIGNATURE_REGEX,
   JOB_KEY_REGEX,
   SHELL_NAME_REGEX,
+  isAnswerText,
+  type AnswerDialogRequest,
+  type AnswerDialogResponse,
   type CancelJobResponse,
   type CloseShellResponse,
   type ContinueOptions,
@@ -95,6 +104,7 @@ import { logger } from '../logger.js';
 import { endAgentSession, type EndTarget } from '../terminal/end.js';
 import { listDirs } from '../terminal/dirs.js';
 import { sendStopRequest, stopRequestText } from '../terminal/job-cancel.js';
+import { answerDialog } from '../terminal/dialog-answer.js';
 import {
   configDirOfSessionFile,
   ensureShellSession,
@@ -109,7 +119,7 @@ import {
 import { getDatabase } from '../db/index.js';
 import { listProfiles } from './profiles.js';
 import { isValidSessionId } from './params.js';
-import { readBackground, sessionExited } from './live-agents.js';
+import { readBackground, sessionExited, signalsOfSession } from './live-agents.js';
 import { liveThresholdIso, updatedAtExpr } from './sessions.js';
 import type { BackgroundJob } from '../../types/hive.js';
 
@@ -161,6 +171,8 @@ export interface TerminalDeps {
   runningJobs: (sessionId: string, processStartMs?: number) => BackgroundJob[];
   /** Type a stop request into a claude pane, or say why it did not (see sendStopRequest). */
   sendStopRequest: (paneId: string, text: string) => Promise<{ sent: true } | { error: string }>;
+  /** Type the answer to the dialog of a session's pane, or say why it did not (see answerDialog). */
+  answerDialog: (sessionId: string, paneId: string, request: AnswerDialogRequest) => Promise<{ sent: true } | { error: string }>;
 }
 
 /**
@@ -252,6 +264,16 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
       run: (file, args) => execFileAsync(file, args, { timeout: 3_000, env: tmuxEnv() }),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     }),
+    answerDialog: (sessionId, paneId, request) => {
+      const signals = signalsOfSession(getDatabase(), sessionId);
+      return answerDialog(paneId, request, {
+        socket,
+        run: (file, args) => execFileAsync(file, args, { timeout: 3_000, env: tmuxEnv() }),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        readDialog: (screen) => signals.readDialog(screen),
+        answerFieldOpen: (screen, dialog) => signals.answerFieldOpen(screen, dialog),
+      });
+    },
   };
 }
 
@@ -638,6 +660,24 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
     const result = await deps.sendStopRequest(pane.paneId, text);
     if ('error' in result) return c.json({ error: result.error }, 409);
     return c.json({ sent: true } satisfies CancelJobResponse);
+  });
+
+  // Answer a dialog: the keys go in only while the pane shows the dialog the page showed.
+  routes.post('/api/v1/sessions/:id/answer', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const sessionId = c.req.param('id');
+    if (!isValidSessionId(sessionId)) return c.json({ error: 'Invalid session ID format' }, 400);
+    const body = await c.req.json().catch(() => null) as Partial<Record<keyof AnswerDialogRequest, unknown>> | null;
+    const { signature, key, text } = body ?? {};
+    if (typeof signature !== 'string' || !DIALOG_SIGNATURE_REGEX.test(signature)) return c.json({ error: 'Invalid dialog signature' }, 400);
+    if (typeof key !== 'string' || !DIALOG_KEY_REGEX.test(key)) return c.json({ error: 'Invalid option key' }, 400);
+    if (text !== undefined && !isAnswerText(text)) return c.json({ error: 'Your text must be one line of up to 2000 characters' }, 400);
+    const pane = (await deps.listPanes()).get(sessionId);
+    if (!pane) return c.json({ error: 'Session does not run in agenthive tmux' }, 404);
+    const result = await deps.answerDialog(sessionId, pane.paneId, { signature, key, ...(text !== undefined ? { text } : {}) });
+    if ('error' in result) return c.json({ error: result.error }, 409);
+    return c.json({ sent: true } satisfies AnswerDialogResponse);
   });
 
   routes.post('/api/v1/terminal/:terminalId', async (c) => {

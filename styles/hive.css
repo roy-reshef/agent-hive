@@ -409,6 +409,82 @@
   color: var(--muted-foreground);
 }
 
+/* Chat tab (components/hive/chat-tab.tsx): while an agent waits for your
+   answer, the "Waiting for you" column at the left and the log at the right.
+   WHY a column: the panel is 200 px high by default, and a strip above the
+   log would leave no room for the log. */
+.hive-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+
+.hive-chat .hive-log {
+  min-width: 0;
+}
+
+.hive-chat-waiting {
+  flex: 0 0 min(440px, 45%);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.hive-chat-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.hive-chat-item {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 8px;
+  background: var(--card);
+  border: 1px solid color-mix(in oklch, var(--agent-needs-you) 45%, var(--border));
+  border-radius: var(--r-inner);
+}
+
+.hive-chat-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.hive-chat-name {
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hive-chat-reason {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--agent-needs-you);
+}
+
+.hive-chat-wait {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+/* WHY five lines: the panel is low, and the buttons must stay in view; the text scrolls. */
+.hive-chat-item .dialog-answer-text {
+  max-height: 7.25em;
+}
+
 /* Jobs tab (components/hive/jobs-tab.tsx): one table row per background job,
    cron or /loop wake-up. WHY the label cell takes the free width and cuts
    with an ellipsis: commands and cron prompts can be long. */
