@@ -205,6 +205,12 @@ export class IngestHttpError extends Error {
 /** Default timeout for ingest fetch calls (ms) */
 const INGEST_FETCH_TIMEOUT_MS = 5_000
 export const INGEST_OVERVIEW_FETCH_TIMEOUT_MS = 20_000
+/**
+ * Timeout of the turns request (ms).
+ * WHY longer than the default: ingest builds all turns of a session for each
+ * page, which takes seconds on a session with tens of thousands of messages.
+ */
+export const INGEST_TURNS_FETCH_TIMEOUT_MS = 20_000
 
 async function parseJsonResponse<T>(res: Response, context: string): Promise<T> {
   const text = await res.text()
@@ -431,7 +437,10 @@ export function createSourceAdapter(source: SourceToolId): AgentToolServerAdapte
     async getSessionTurns(sessionId, query) {
       const params = new URLSearchParams({ offset: String(query?.offset ?? 0), limit: String(query?.limit ?? 50) })
       if (query?.order === 'desc') params.set('order', 'desc')
-      return fetchSessionChild<TurnsListResult>(sessionId, source, '/turns', params, { cache: 'no-store' })
+      return fetchSessionChild<TurnsListResult>(sessionId, source, '/turns', params, {
+        cache: 'no-store',
+        timeout: INGEST_TURNS_FETCH_TIMEOUT_MS,
+      })
     },
   }
 }

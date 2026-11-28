@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import type { TraceSubagentLink, TraceToolCall } from '@/types/trace';
 
 // We will import assembleTurns after it's made async
 // For now, dynamically import or reference the function
@@ -330,6 +331,38 @@ describe('turn assembler', () => {
       expect(tc.status).toBe('error');
     });
 
+    it('should pair the tool calls of each turn, with result events in order', async () => {
+      const { assembleTurns } = await import('@/ingest/turns/assembler');
+      const sessionId = 'test-tool-pairing-turns';
+
+      insertMessage(db, sessionId, 0, 'user', 'Read it', '2024-01-01T00:00:00Z');
+      insertMessage(db, sessionId, 1, 'assistant', 'Reading', '2024-01-01T00:00:05Z');
+      insertMessage(db, sessionId, 2, 'user', 'Run it', '2024-01-01T00:01:00Z');
+      insertMessage(db, sessionId, 3, 'assistant', 'Running', '2024-01-01T00:01:05Z');
+      const read = insertToolCall(db, sessionId, 1, 'tool_read', 'Read', 'success', '{}', 'Read');
+      const bash = insertToolCall(db, sessionId, 3, 'tool_bash', 'Bash', 'success', '{}', 'Bash');
+      insertToolResultEvent(db, bash as number, 'part 1', 1);
+      insertToolResultEvent(db, bash as number, 'part 2', 0);
+      insertToolResultEvent(db, read as number, 'file text', 0);
+
+      // Another session with the same message ordinal must not leak in.
+      insertMessage(db, 'test-tool-pairing-other', 0, 'user', 'Other', '2024-01-01T00:00:00Z');
+      const other = insertToolCall(db, 'test-tool-pairing-other', 1, 'tool_other', 'Read', 'success', '{}', 'Read');
+      insertToolResultEvent(db, other as number, 'other text', 0);
+
+      const turns = await assembleTurns(sessionId, db);
+
+      const calls = turns.map((turn) =>
+        turn.activities
+          .filter((a): a is TraceToolCall => a.type === 'tool_call')
+          .map((a) => [a.id, a.resultEvents.map((e) => e.content)])
+      );
+      expect(calls).toEqual([
+        [['tool_read', ['file text']]],
+        [['tool_bash', ['part 1', 'part 2']]],
+      ]);
+    });
+
     it('should handle sessions without tool calls gracefully', async () => {
       const { assembleTurns } = await import('@/ingest/turns/assembler');
       const sessionId = 'test-no-tools';
@@ -438,6 +471,43 @@ describe('turn assembler', () => {
       expect(subagentLinks).toHaveLength(1);
       expect((subagentLinks[0] as any).subagentSessionId).toBe('claude-agent:test-parent-agent-anchor:agent-123');
       expect((subagentLinks[0] as any).messageOrdinal).toBe(3);
+    });
+
+    it('should anchor each subagent to the first tool call that names it, else to the first Agent call', async () => {
+      const { assembleTurns } = await import('@/ingest/turns/assembler');
+      const sessionId = 'test-parent-many-agents';
+      const insertChild = (id: string, sourceSessionId: string) => db.prepare(`
+        INSERT INTO sessions (id, source, project, status, file_path, parent_session_id, source_session_id)
+        VALUES (?, 'claude-code', 'test', 'idle', 'child.jsonl', ?, ?)
+      `).run(id, sessionId, sourceSessionId);
+
+      insertMessage(db, sessionId, 0, 'user', 'Spawn', '2024-01-01T00:00:00Z');
+      insertMessage(db, sessionId, 1, 'assistant', 'Launching', '2024-01-01T00:00:05Z');
+      insertMessage(db, sessionId, 2, 'user', 'Check', '2024-01-01T00:01:00Z');
+      insertMessage(db, sessionId, 3, 'assistant', 'Checking', '2024-01-01T00:01:05Z');
+      const agent = insertToolCall(db, sessionId, 1, 'toolu_agent', 'Agent', 'success', '{"prompt":"go"}', 'Agent');
+      insertToolResultEvent(db, agent as number, 'agentId: a.1+x', 0);
+      const bash = insertToolCall(db, sessionId, 3, 'toolu_bash', 'Bash', 'success', '{"command":"cat b(2.output"}', 'Bash');
+      insertToolResultEvent(db, bash as number, 'done', 0);
+
+      // Ids hold regex characters: the search must treat them as plain text.
+      insertChild('claude-agent:p:a.1+x', 'a.1+x');
+      insertChild('claude-agent:p:b(2', 'b(2');
+      insertChild('claude-agent:p:c3', 'c3');
+
+      const turns = await assembleTurns(sessionId, db);
+
+      const links = turns.flatMap((turn) =>
+        turn.activities
+          .filter((a): a is TraceSubagentLink => a.type === 'subagent_link')
+          .map((a) => [turn.index, a.subagentSessionId, a.messageOrdinal])
+      );
+      expect(links).toEqual(expect.arrayContaining([
+        [0, 'claude-agent:p:a.1+x', 1],
+        [1, 'claude-agent:p:b(2', 3],
+        [0, 'claude-agent:p:c3', 1],
+      ]));
+      expect(links).toHaveLength(3);
     });
   });
 });

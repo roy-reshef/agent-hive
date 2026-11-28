@@ -103,6 +103,23 @@ describe('claude-code adapter getSessionTurns pagination', () => {
     expect(turnsUrlCalled).toBe(true)
   })
 
+  it('waits the longer turns timeout for a large session', async () => {
+    vi.useFakeTimers()
+    const fetchSpy = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+    }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const { createSourceAdapter, INGEST_TURNS_FETCH_TIMEOUT_MS } = await import('@/lib/agent-tools/server-adapter')
+    const outcome = createSourceAdapter('claude-code').getSessionTurns('test-session-valid').catch((err: Error) => err)
+    await vi.advanceTimersByTimeAsync(INGEST_TURNS_FETCH_TIMEOUT_MS - 1)
+    expect(fetchSpy.mock.calls[0][1]?.signal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await outcome).toMatchObject({ message: 'Ingest service request timed out' })
+    expect(INGEST_TURNS_FETCH_TIMEOUT_MS).toBeGreaterThan(5_000)
+    vi.useRealTimers()
+  })
+
   it('passes order=desc to ingest only when asked', async () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

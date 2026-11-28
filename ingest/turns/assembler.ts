@@ -196,8 +196,12 @@ export async function assembleTurns(
 /**
  * Pair tool calls with result events for all turns in a session.
  *
- * Queries tool_calls and tool_result_events tables, matches by
- * tool_call_id, and adds TraceToolCall activities to each turn.
+ * WHAT: reads the session's tool calls and their result events with one
+ * query each, matches them by tool_call_id, and adds a TraceToolCall
+ * activity to the turn that holds the call's message.
+ *
+ * WHY one query per table: a query per tool call took over a second on a
+ * session with 27k tool calls, and the replay request timed out.
  *
  * @param turns - Assembled turns
  * @param sessionId - Session ID
@@ -208,56 +212,66 @@ async function pairToolCalls(
   sessionId: string,
   db: Database.Database
 ): Promise<void> {
+  // Message ordinals are unique in a session, so each maps to one turn.
+  const turnOfOrdinal = new Map<number, TraceTurn>();
   for (const turn of turns) {
-    if (!turn.assistantMessages?.length) continue;
+    for (const message of turn.assistantMessages ?? []) turnOfOrdinal.set(message.ordinal, turn);
+  }
+  if (turnOfOrdinal.size === 0) return;
 
-    const ordinals = turn.assistantMessages.map((m) => m.ordinal);
-    const placeholders = ordinals.map(() => '?').join(',');
-
-    const toolCalls = db
-      .prepare(
-        `
-      SELECT id, message_ordinal, tool_id, name, category, input_json, status, error, duration_ms
-      FROM tool_calls
-      WHERE session_id = ? AND message_ordinal IN (${placeholders})
-      ORDER BY message_ordinal ASC, id ASC
-    `
-      )
-      .all(sessionId, ...ordinals) as ToolCallRow[];
-
-    for (const tc of toolCalls) {
-      // Query result events for this tool call
-      const resultEvents = db
-        .prepare(
-          `
-        SELECT content, is_partial, timestamp
-        FROM tool_result_events
-        WHERE tool_call_id = ?
-        ORDER BY id ASC
+  const toolCalls = db
+    .prepare(
       `
-        )
-        .all(tc.id) as ResultEventRow[];
+    SELECT id, message_ordinal, tool_id, name, category, input_json, status, error, duration_ms
+    FROM tool_calls
+    WHERE session_id = ?
+    ORDER BY message_ordinal ASC, id ASC
+  `
+    )
+    .all(sessionId) as ToolCallRow[];
+  if (toolCalls.length === 0) return;
 
-      const activity: TraceToolCall = {
-        type: 'tool_call',
-        id: tc.tool_id,
-        name: tc.name,
-        category: (tc.category as ToolCategory) || 'Other',
-        inputJson: tc.input_json,
-        resultEvents: resultEvents.map((re) => ({
-          type: 'result_event' as const,
-          content: re.content,
-          isPartial: Boolean(re.is_partial),
-          timestamp: re.timestamp || undefined,
-        })),
-        status: tc.status as 'pending' | 'success' | 'error',
-        error: tc.error || undefined,
-        durationMs: tc.duration_ms || undefined,
-        messageOrdinal: tc.message_ordinal,
-      };
+  const resultEvents = new Map<number, ResultEventRow[]>();
+  const resultRows = db
+    .prepare(
+      `
+    SELECT e.tool_call_id, e.content, e.is_partial, e.timestamp
+    FROM tool_result_events e
+    JOIN tool_calls t ON t.id = e.tool_call_id
+    WHERE t.session_id = ?
+    ORDER BY e.id ASC
+  `
+    )
+    .all(sessionId) as ResultEventRow[];
+  for (const row of resultRows) {
+    const list = resultEvents.get(row.tool_call_id) ?? [];
+    list.push(row);
+    resultEvents.set(row.tool_call_id, list);
+  }
 
-      addActivityAnchored(turn, activity);
-    }
+  for (const tc of toolCalls) {
+    const turn = turnOfOrdinal.get(tc.message_ordinal);
+    if (!turn) continue;
+
+    const activity: TraceToolCall = {
+      type: 'tool_call',
+      id: tc.tool_id,
+      name: tc.name,
+      category: (tc.category as ToolCategory) || 'Other',
+      inputJson: tc.input_json,
+      resultEvents: (resultEvents.get(tc.id) ?? []).map((re) => ({
+        type: 'result_event' as const,
+        content: re.content,
+        isPartial: Boolean(re.is_partial),
+        timestamp: re.timestamp || undefined,
+      })),
+      status: tc.status as 'pending' | 'success' | 'error',
+      error: tc.error || undefined,
+      durationMs: tc.duration_ms || undefined,
+      messageOrdinal: tc.message_ordinal,
+    };
+
+    addActivityAnchored(turn, activity);
   }
 }
 
@@ -292,11 +306,22 @@ async function linkSubagents(
 
   if (childSessions.length === 0) return;
 
-  for (const child of childSessions) {
-    if (hasSubagentLink(turns, child.id)) continue;
+  const unlinked = childSessions.filter((child) => !hasSubagentLink(turns, child.id));
+  if (unlinked.length === 0) return;
 
-    const anchor = findSubagentAnchor(turns, child);
-    if (!anchor) continue;
+  const toolCalls = turns.flatMap((turn) =>
+    turn.activities
+      .filter((activity): activity is TraceToolCall => activity.type === 'tool_call')
+      .map((toolCall) => ({ turn, messageOrdinal: toolCall.messageOrdinal, toolCall }))
+  );
+  // A child that no tool call names goes to the first Agent tool call, else the first turn.
+  const firstAgentTool = toolCalls.find(({ toolCall }) => isAgentToolCall(toolCall));
+  const fallback = firstAgentTool ?? (turns[0] ? { turn: turns[0], messageOrdinal: undefined } : null);
+  const referencing = firstReferencingToolCalls(toolCalls.map(({ toolCall }) => toolCall), unlinked);
+
+  unlinked.forEach((child, index) => {
+    const anchor = referencing[index] >= 0 ? toolCalls[referencing[index]] : fallback;
+    if (!anchor) return;
 
     addActivityAnchored(anchor.turn, {
       type: 'subagent_link',
@@ -305,7 +330,7 @@ async function linkSubagents(
       relationship: 'spawned',
       messageOrdinal: anchor.messageOrdinal,
     } as TraceSubagentLink);
-  }
+  });
 }
 
 async function attachPersistedSubagentLinks(
@@ -377,6 +402,7 @@ interface ToolCallRow {
 }
 
 interface ResultEventRow {
+  tool_call_id: number;
   content: string;
   is_partial: number;
   timestamp: string | null;
@@ -521,32 +547,58 @@ function assembleTurnsFromStoredBoundaries(
     });
 }
 
-function findSubagentAnchor(
-  turns: TraceTurn[],
-  child: ChildSessionRow
-): { turn: TraceTurn; messageOrdinal?: number } | null {
-  let firstAgentToolAnchor: { turn: TraceTurn; messageOrdinal?: number } | null = null;
+/**
+ * True for a tool call that can start a subagent (Agent or Task).
+ */
+function isAgentToolCall(toolCall: TraceToolCall): boolean {
+  const name = toolCall.name.toLowerCase();
+  return (
+    toolCall.category === 'Agent' ||
+    toolCall.category === 'Task' ||
+    name.includes('agent') ||
+    name.includes('task')
+  );
+}
 
-  for (const turn of turns) {
-    for (const activity of turn.activities) {
-      if (activity.type !== 'tool_call') continue;
-      const isAgentTool =
-        activity.category === 'Agent' ||
-        activity.category === 'Task' ||
-        activity.name.toLowerCase().includes('agent') ||
-        activity.name.toLowerCase().includes('task');
+/**
+ * Find, for each child session, the first tool call that names it.
+ *
+ * WHAT: a tool call names a child when its input or a result event holds the
+ * child's id or source session id. Returns one tool call index per child, in
+ * the order of `children`, or -1 when no tool call names the child.
+ *
+ * WHY one regex: the text of each tool call is built once and tested once
+ * against all ids; only a tool call that holds some id is searched per child.
+ * A search of every tool call for every child took seconds on a session with
+ * 77 subagents and 27k tool calls (a child that no call names reads them all),
+ * and the replay request timed out.
+ *
+ * @param toolCalls - Tool calls of the session, in turn and anchor order
+ * @param children - Child sessions to find
+ * @returns Index into `toolCalls` for each child, or -1
+ */
+function firstReferencingToolCalls(toolCalls: TraceToolCall[], children: ChildSessionRow[]): number[] {
+  const needlesOf = children.map((child) =>
+    [child.id, child.source_session_id].filter((value): value is string => Boolean(value && value.trim()))
+  );
+  const found = children.map(() => -1);
+  const allNeedles = [...new Set(needlesOf.flat())];
+  if (allNeedles.length === 0) return found;
 
-      if (isAgentTool && !firstAgentToolAnchor) {
-        firstAgentToolAnchor = { turn, messageOrdinal: activity.messageOrdinal };
+  const anyNeedle = new RegExp(allNeedles.map((needle) => needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
+  let open = needlesOf.filter((needles) => needles.length > 0).length;
+  for (let i = 0; i < toolCalls.length && open > 0; i++) {
+    const haystack = [toolCalls[i].inputJson, ...toolCalls[i].resultEvents.map((event) => event.content)].join('\n');
+    if (!anyNeedle.test(haystack)) continue;
+
+    needlesOf.forEach((needles, child) => {
+      if (found[child] === -1 && needles.some((needle) => haystack.includes(needle))) {
+        found[child] = i;
+        open--;
       }
-
-      if (toolCallReferencesChild(activity, child)) {
-        return { turn, messageOrdinal: activity.messageOrdinal };
-      }
-    }
+    });
   }
-
-  return firstAgentToolAnchor || (turns[0] ? { turn: turns[0] } : null);
+  return found;
 }
 
 function findTurnForMessageOrdinal(
@@ -609,19 +661,6 @@ function getActivityMessageOrdinal(activity: TraceActivity): number | undefined 
   return typeof activity.messageOrdinal === 'number'
     ? activity.messageOrdinal
     : undefined;
-}
-
-function toolCallReferencesChild(toolCall: TraceToolCall, child: ChildSessionRow): boolean {
-  const needles = [child.id, child.source_session_id]
-    .filter((value): value is string => Boolean(value && value.trim()));
-  if (needles.length === 0) return false;
-
-  const haystack = [
-    toolCall.inputJson,
-    ...toolCall.resultEvents.map((event) => event.content),
-  ].join('\n');
-
-  return needles.some((needle) => haystack.includes(needle));
 }
 
 function finalizeTurn(
