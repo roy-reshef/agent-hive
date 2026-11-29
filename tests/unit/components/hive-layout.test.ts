@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { combCells, hexDistance, MIN_BEE_GAP, pickHoleCell, type HexCell, type PlacedHole } from '@/components/hive/hive-layout'
+import { combCells, hexDistance, meadowCells, MIN_BEE_GAP, pickFlowerCell, pickHoleCell, type HexCell, type PlacedHole } from '@/components/hive/hive-layout'
 
 /** The comb cells up to a ring, as the scene builds them. */
 function comb(radius: number): HexCell[] {
@@ -99,19 +99,47 @@ describe('pickHoleCell', () => {
   })
 })
 
-describe('combCells', () => {
-  /** A hex of radius 2: 19 cells, 12 on the rim, 6 next to it, 1 in the middle. */
-  const hex2 = ([q, r]: HexCell) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2 <= 2
+/** A hex of radius 2: 19 cells, 12 on the rim, 1 in the middle. */
+const hex2 = ([q, r]: HexCell) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2 <= 2
 
-  it('keeps the cells the shape accepts and marks the rim and the ring inside it', () => {
+describe('combCells', () => {
+  it('keeps the cells the shape accepts and marks the rim', () => {
     const cells = combCells(hex2, 5)
     expect(cells).toHaveLength(19)
     expect(cells.filter((c) => c.rim)).toHaveLength(12)
-    expect(cells.filter((c) => c.nearRim).map((c) => c.cell)).toHaveLength(6)
-    expect(cells.find((c) => c.cell[0] === 0 && c.cell[1] === 0)).toEqual({ cell: [0, 0], rim: false, nearRim: false })
+    expect(cells.find((c) => c.cell[0] === 0 && c.cell[1] === 0)).toEqual({ cell: [0, 0], rim: false })
   })
 
   it('looks only within reach', () => {
     expect(combCells(() => true, 1)).toHaveLength(9)
+  })
+})
+
+describe('meadowCells', () => {
+  it('keeps the meadow cells outside the comb, with a ring of bare ground between', () => {
+    // 81 cells within reach 4, minus the 19 comb cells and the 18 cells next to the comb.
+    const cells = meadowCells(() => true, hex2, 4)
+    expect(cells).toHaveLength(44)
+    expect(cells.some((cell) => hexDistance(cell, [0, 0]) <= 3)).toBe(false)
+    expect(cells).toContainEqual([4, 0])
+  })
+
+  it('keeps only the cells the meadow shape accepts', () => {
+    expect(meadowCells(([q]) => q >= 4, hex2, 4).every(([q]) => q === 4)).toBe(true)
+  })
+})
+
+describe('pickFlowerCell', () => {
+  const line: HexCell[] = [[3, 0], [4, 0], [5, 0], [6, 0]]
+  const byQ = ([q]: HexCell) => q
+
+  it('takes the free cell nearest to the comb, two steps from every flower', () => {
+    expect(pickFlowerCell(line, [], byQ)).toEqual([3, 0])
+    expect(pickFlowerCell(line, [[3, 0]], byQ)).toEqual([5, 0])
+  })
+
+  it('takes the nearest free cell when none keeps the gap, and null when all have a flower', () => {
+    expect(pickFlowerCell(line, [[3, 0], [5, 0]], byQ)).toEqual([4, 0])
+    expect(pickFlowerCell(line, line, byQ)).toBeNull()
   })
 })

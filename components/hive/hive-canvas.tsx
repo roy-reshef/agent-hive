@@ -11,6 +11,8 @@ interface HiveCanvasProps {
   getWeather: () => Weather
   /** The configured profile names, in order; read every frame. */
   getProfiles: () => readonly string[]
+  /** The MCP servers in first-use order, one flower each; read every frame. */
+  getServers: () => readonly string[]
   onPick: (sessionId: string) => void
   reducedMotion: boolean
   paused: boolean
@@ -23,12 +25,13 @@ interface HiveCanvasProps {
  * other pages do not load it. The scene pulls the views itself each frame,
  * so React does not re-render per frame.
  */
-export function HiveCanvas({ getViews, getWeather, getProfiles, onPick, reducedMotion, paused }: HiveCanvasProps) {
+export function HiveCanvas({ getViews, getWeather, getProfiles, getServers, onPick, reducedMotion, paused }: HiveCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HiveScene | null>(null)
   const getViewsRef = useRef(getViews)
   const getWeatherRef = useRef(getWeather)
   const getProfilesRef = useRef(getProfiles)
+  const getServersRef = useRef(getServers)
   const onPickRef = useRef(onPick)
   const settingsRef = useRef({ reducedMotion, paused })
   const [failed, setFailed] = useState(false)
@@ -37,9 +40,10 @@ export function HiveCanvas({ getViews, getWeather, getProfiles, onPick, reducedM
     getViewsRef.current = getViews
     getWeatherRef.current = getWeather
     getProfilesRef.current = getProfiles
+    getServersRef.current = getServers
     onPickRef.current = onPick
     settingsRef.current = { reducedMotion, paused }
-  }, [getViews, getWeather, getProfiles, onPick, reducedMotion, paused])
+  }, [getViews, getWeather, getProfiles, getServers, onPick, reducedMotion, paused])
 
   useEffect(() => {
     let cancelled = false
@@ -51,6 +55,7 @@ export function HiveCanvas({ getViews, getWeather, getProfiles, onPick, reducedM
           getViews: () => getViewsRef.current(),
           getWeather: () => getWeatherRef.current(),
           getProfiles: () => getProfilesRef.current(),
+          getServers: () => getServersRef.current(),
           onPick: (id) => onPickRef.current(id),
         })
         // Toggles set while the scene was loading.

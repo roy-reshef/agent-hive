@@ -114,6 +114,7 @@ export function HivePage() {
     const frameNow = Date.now()
     return [...useHiveFeed.getState().model.bees.values()].map((bee) => beeView(bee, frameNow))
   }, [])
+  const getServers = useCallback(() => useHiveFeed.getState().servers, [])
 
   const selectedBee = selected ? hud.bees.find((bee) => bee.agent.sessionId === selected) : undefined
   const lastHome = useMemo(() => [...hud.events].reverse().find((e) => e.kind === 'home'), [hud.events])
@@ -122,7 +123,7 @@ export function HivePage() {
   return (
     <div className="hive-root">
       <div className="hive-stage">
-        <HiveCanvas getViews={getViews} getWeather={getWeather} getProfiles={getProfiles} onPick={select} reducedMotion={reducedMotion} paused={paused} />
+        <HiveCanvas getViews={getViews} getWeather={getWeather} getProfiles={getProfiles} getServers={getServers} onPick={select} reducedMotion={reducedMotion} paused={paused} />
 
         <div className="hive-hud" aria-label="Hive counters">
           <span className="hive-hud-title">Hive</span>

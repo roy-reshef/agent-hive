@@ -2,7 +2,8 @@
  * Hive 3D scene (three.js).
  *
  * WHAT: draws the honeycomb floor, one hole per project, one voxel bee per
- * live session in its profile's color, MCP flowers, name plates, and the
+ * live session in its profile's color, MCP flowers on a meadow beside the
+ * comb, name plates, and the
  * state effects (thought cloud, tool items, "!" for needs you, crown for
  * skills, error puff). It
  * pulls BeeView from the page every frame and only draws them; all rules are
@@ -19,7 +20,7 @@
 import * as THREE from 'three'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { HONEY_GLOW_FILL, type BeeView, type Weather } from '../hive-model'
-import { combCells, HEX_NEIGHBORS, pickHoleCell, type HexCell } from '../hive-layout'
+import { combCells, HEX_NEIGHBORS, meadowCells, pickFlowerCell, pickHoleCell, type HexCell } from '../hive-layout'
 import { FAMILY_STYLES, familyStyle, serverToken, type ItemName } from '../hive-palette'
 import { profileToken } from '@/lib/profiles/profile-color'
 import { plateHtml } from './bee-plate'
@@ -36,6 +37,8 @@ export interface HiveSceneOptions {
   getWeather: () => Weather
   /** The configured profile names, in order: they pick the bee colors. Read once per frame. */
   getProfiles: () => readonly string[]
+  /** The MCP servers in first-use order (the legend): each gets a flower. Read once per frame. */
+  getServers: () => readonly string[]
 }
 
 export interface HiveScene {
@@ -59,9 +62,21 @@ const COMB_HALF_WIDTH = 10.5
 const COMB_HALF_DEPTH = 7.4
 /** Largest |q| and |r| a comb cell can have. */
 const COMB_REACH = 12
+/**
+ * The meadow: an ellipse beside the comb's left end where the MCP flowers
+ * grow, in the same screen units as the comb.
+ * WHY outside the comb: a bee that uses an MCP server flies out of the hive
+ * to it. WHY left: the legend covers the right of the stage when it is open.
+ */
+const MEADOW_CENTER_ACROSS = -(COMB_HALF_WIDTH + 2.9)
+const MEADOW_HALF_WIDTH = 2.6
+const MEADOW_HALF_DEPTH = 6.5
 const SQ3 = Math.sqrt(3)
 const HOVER = 1.3
 const FLIGHT_S = 0.7
+/** Flight speed to a flower and back, in world units per second, and the longest flight. */
+const FLIGHT_SPEED = 10
+const FLIGHT_MAX_S = 2
 const WORKER_SCALE = 0.62
 const WORKER_HOVER = 1.0
 /** Neighbor cells of a hole, in the order workers take them. */
@@ -71,8 +86,8 @@ const CLOUDS: Record<Weather, number> = { clear: 0, 'few-clouds': 2, clouds: 4, 
 /** The camera looks down at about 30 degrees, low enough that the wide comb reads as a field. */
 const CAM_OFFSET = new THREE.Vector3(18, 15, 18)
 const VIEW_HALF_HEIGHT = 6.2
-/** Least half width of the view: a narrow window zooms out until the whole comb fits. */
-const VIEW_MIN_HALF_WIDTH = COMB_HALF_WIDTH + 1.5
+/** Least half width of the view: a narrow window zooms out until the comb and the meadow fit. */
+const VIEW_MIN_HALF_WIDTH = -MEADOW_CENTER_ACROSS + MEADOW_HALF_WIDTH + 0.8
 /** Opacity of a bee that does not work. Its "!" stays bright, so a bee that needs you still shows. */
 const IDLE_BEE_OPACITY = 0.5
 /** Opacity of the see-through wings of a working bee. */
@@ -196,6 +211,31 @@ const inComb = ([q, r]: HexCell) => {
 /** How much shorter depth looks than width on the screen: the sine of the camera's down angle. */
 const DEPTH_ON_SCREEN = CAM_OFFSET.y / CAM_OFFSET.length()
 
+/** Where a cell is on the screen axes: across (right) and depth (toward the camera). */
+const screenAxes = ([q, r]: HexCell) => {
+  const pos = axialToWorld(q, r)
+  return { across: (pos.x - pos.z) / Math.SQRT2, depth: (pos.x + pos.z) / Math.SQRT2 }
+}
+
+/** True when a cell is in the meadow ellipse (see MEADOW_CENTER_ACROSS). */
+const inMeadow = (cell: HexCell) => {
+  const { across, depth } = screenAxes(cell)
+  return ((across - MEADOW_CENTER_ACROSS) / MEADOW_HALF_WIDTH) ** 2 + (depth / MEADOW_HALF_DEPTH) ** 2 <= 1
+}
+
+/** How far a meadow cell is from the comb's left end, as it looks on the screen: flowers grow nearest first. */
+const fromComb = (cell: HexCell) => {
+  const { across, depth } = screenAxes(cell)
+  return Math.hypot(across + COMB_HALF_WIDTH, depth * DEPTH_ON_SCREEN)
+}
+
+/**
+ * Seconds of a flight to a flower or back.
+ * WHY by distance: the meadow is outside the comb, so a flight can be 20
+ * world units long; at a fixed FLIGHT_S a long flight looked like a jump.
+ */
+const flightSeconds = (distance: number) => Math.min(FLIGHT_MAX_S, Math.max(FLIGHT_S, distance / FLIGHT_SPEED))
+
 /**
  * The distance between two cells as it looks on the screen, in world units.
  *
@@ -237,7 +277,7 @@ interface Hole {
   lastCompactionAt: string | null | undefined
   group: THREE.Group
 }
-interface Flower { pos: THREE.Vector3; mesh: THREE.Mesh; cell: string }
+interface Flower { pos: THREE.Vector3; mesh: THREE.Mesh; cell: HexCell }
 interface BeeObject {
   /** Color token of the stripes and fuzz: the profile's color. */
   token: string
@@ -253,8 +293,8 @@ interface BeeObject {
   crown: THREE.Mesh
   plate: HTMLDivElement
   plateText: string
-  flight: { toolId: string; server: string; start: number; from: THREE.Vector3 } | null
-  returning: { start: number; from: THREE.Vector3 } | null
+  flight: { toolId: string; server: string; start: number; from: THREE.Vector3; seconds: number } | null
+  returning: { start: number; from: THREE.Vector3; seconds: number } | null
   wasError: boolean
   /** The opacity the body has now: 1, or IDLE_BEE_OPACITY while it does not work. */
   opacity: number
@@ -281,7 +321,7 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
 
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 200)
-  // Aimed behind the center, so bees at the back-edge flowers keep their plates in view.
+  // Aimed behind the center, so bees at the back edge keep their plates in view.
   const target = new THREE.Vector3(-0.5, 0, -0.5)
   const placeCamera = () => {
     camera.position.copy(target).add(CAM_OFFSET)
@@ -313,6 +353,7 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
   const particles: Particle[] = []
   /** Cells a hole can take: the comb inside the low outer ring. */
   let holeCells: HexCell[] = []
+  /** The meadow cells, where flowers grow; not in `cells`, so no bee takes one as its home. */
   let flowerCells: Cell[] = []
 
   // Shared geometries; each build gets its own materials (theme colors).
@@ -362,24 +403,34 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
       world.add(mesh)
       cells.set(`${q},${r}`, { q, r, top: mesh.position.y + h / 2, pos })
     }
-    // Holes anywhere inside the rim; flowers next to the rim, back first (top of the screen).
+    // Holes anywhere inside the rim.
     holeCells = comb.filter((c) => !c.rim).map((c) => c.cell)
-    flowerCells = comb.filter((c) => c.nearRim).map(({ cell: [q, r] }) => cells.get(`${q},${r}`)!)
-      .sort((a, b) => (a.pos.x + a.pos.z) - (b.pos.x + b.pos.z))
+    // The meadow: grass cells, lower than the comb, in the app's green.
+    const grass = color('--cat-green')
+    const grassShades = [base.clone().lerp(grass, 0.16), base.clone().lerp(grass, 0.22), base.clone().lerp(grass, 0.28)]
+    flowerCells = meadowCells(inMeadow, inComb, COMB_REACH + 4).map(([q, r]) => {
+      const h = 0.3 + (Math.abs(q * 7 + r * 13) % 3) * 0.05
+      const mesh = new THREE.Mesh(cellGeometry, new THREE.MeshLambertMaterial({ color: grassShades[Math.abs(q * 3 + r) % grassShades.length], flatShading: true }))
+      const pos = axialToWorld(q, r)
+      mesh.scale.y = h
+      mesh.position.set(pos.x, h / 2 - 0.15, pos.z)
+      mesh.receiveShadow = true
+      mesh.castShadow = true
+      world.add(mesh)
+      return { q, r, top: mesh.position.y + h / 2, pos }
+    })
   }
 
   /**
    * The hole of a main bee, made on first use. It keeps its cell while the
-   * bee lives (see hive-layout for the rules). Cells with a flower are left out.
+   * bee lives (see hive-layout for the rules).
    */
   function holeFor(view: BeeView): Hole {
     const existing = holes.get(view.sessionId)
     if (existing) return existing
-    const flowerSet = new Set([...flowers.values()].map((f) => f.cell))
-    const free = holeCells.filter(([q, r]) => !flowerSet.has(`${q},${r}`))
     const placed = [...holes.values()].map((h) => ({ cell: [h.q, h.r] as const, project: h.project }))
     // Every cell taken (37+ bees): share one, the same each time.
-    const [q, r] = pickHoleCell(free, placed, view.project, view.sessionId, screenGap) ?? holeCells[hashString(view.sessionId) % holeCells.length]
+    const [q, r] = pickHoleCell(holeCells, placed, view.project, view.sessionId, screenGap) ?? holeCells[hashString(view.sessionId) % holeCells.length]
     const cell = cells.get(`${q},${r}`) as Cell
     const group = new THREE.Group()
     group.position.set(cell.pos.x, cell.top, cell.pos.z)
@@ -418,11 +469,9 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
   function flowerFor(server: string): Flower {
     const existing = flowers.get(server)
     if (existing) return existing
-    // Every other cell from the back, then the cells between; never on a hole.
-    const used = new Set([...flowers.values()].map((f) => f.cell).concat([...holes.values()].map((h) => `${h.q},${h.r}`)))
-    const order = flowerCells.map((_, i) => i).sort((a, b) => (1 - (a % 2)) - (1 - (b % 2)) || a - b)
-    const index = order.find((i) => !used.has(`${flowerCells[i].q},${flowerCells[i].r}`)) ?? order[flowers.size % order.length]
-    const cell = flowerCells[index]
+    // On the meadow, nearest to the comb first; when the meadow is full, flowers share cells.
+    const free = pickFlowerCell(flowerCells.map(({ q, r }) => [q, r] as const), [...flowers.values()].map((f) => f.cell), fromComb)
+    const cell = (free && flowerCells.find(({ q, r }) => q === free[0] && r === free[1])) || flowerCells[flowers.size % flowerCells.length]
     const petal = color(serverToken(server))
     const stem = color('--cat-green')
     const center = color('--cat-amber')
@@ -435,7 +484,7 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
     sign.textContent = server
     mesh.add(new CSS2DObject(sign))
     world.add(mesh)
-    const flower = { pos: new THREE.Vector3(cell.pos.x, cell.top + 0.75, cell.pos.z), mesh, cell: `${cell.q},${cell.r}` }
+    const flower: Flower = { pos: new THREE.Vector3(cell.pos.x, cell.top + 0.75, cell.pos.z), mesh, cell: [cell.q, cell.r] }
     flowers.set(server, flower)
     return flower
   }
@@ -665,23 +714,25 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
       position = home.clone().add(new THREE.Vector3(0.55, 0.22, 0.3))
     }
 
-    // MCP: fly to the server's flower, stay while the tool shows, fly back.
+    // MCP: fly out of the hive to the server's flower, stay while the tool shows, fly back.
     const tool = view.phase === 'present' ? view.tool : undefined
     if (tool?.family === 'MCP' && tool.server) {
+      const flower = flowerFor(tool.server).pos
       if (!bee.flight || bee.flight.toolId !== tool.id) {
-        bee.flight = { toolId: tool.id, server: tool.server, start: t, from: bee.root.position.clone() }
+        const from = bee.root.position.clone()
+        bee.flight = { toolId: tool.id, server: tool.server, start: t, from, seconds: flightSeconds(from.distanceTo(flower)) }
         bee.returning = null
       }
-      const flower = flowerFor(tool.server).pos
-      const k = Math.min(1, (t - bee.flight.start) / FLIGHT_S)
+      const k = Math.min(1, (t - bee.flight.start) / bee.flight.seconds)
       position = bee.flight.from.clone().lerp(flower, k).add(arcUp(k)).add(new THREE.Vector3(0, bob, 0))
       if (k >= 1 && Math.random() < dt * 8) burst(flower.clone(), '--cat-amber', 1, 0.6, 0.7)
     } else if (bee.flight) {
-      bee.returning = { start: t, from: bee.root.position.clone() }
+      const from = bee.root.position.clone()
+      bee.returning = { start: t, from, seconds: flightSeconds(from.distanceTo(position)) }
       bee.flight = null
     }
     if (bee.returning) {
-      const k = Math.min(1, (t - bee.returning.start) / FLIGHT_S)
+      const k = Math.min(1, (t - bee.returning.start) / bee.returning.seconds)
       position = bee.returning.from.clone().lerp(position, k).add(arcUp(k))
       if (k >= 1) bee.returning = null
     }
@@ -856,6 +907,8 @@ export function createHiveScene(options: HiveSceneOptions): HiveScene {
 
     const views = options.getViews()
     const profiles = options.getProfiles()
+    // Every server in the legend has a flower, also before a bee flies to it.
+    for (const server of options.getServers()) flowerFor(server)
     const seen = new Set<string>()
     const perParent = new Map<string, number>()
     // Main bees first: a worker flies out of its parent's hole.

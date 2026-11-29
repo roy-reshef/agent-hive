@@ -39,17 +39,15 @@ export const HEX_NEIGHBORS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]
 /** A cell of the comb, with where it sits. */
 export interface CombCell {
   cell: HexCell
-  /** On the rim: a neighbor is outside the comb. Rim cells hold no hole and no flower. */
+  /** On the rim: a neighbor is outside the comb. Rim cells hold no hole. */
   rim: boolean
-  /** Next to the rim: where flowers grow. */
-  nearRim: boolean
 }
 
 /**
  * The cells of the comb, for any comb shape.
  *
  * WHAT: every cell within `reach` steps on each axis that `inside` accepts,
- * marked as rim (a neighbor is outside) or next to the rim.
+ * marked as rim (a neighbor is outside).
  * WHY the shape is a function: the scene decides it in world and screen
  * units (a wide ellipse that fills a wide screen); these rules only need
  * to know which cells are in.
@@ -66,11 +64,58 @@ export function combCells(inside: (cell: HexCell) => boolean, reach: number): Co
   const neighbors = ([q, r]: HexCell): HexCell[] => HEX_NEIGHBORS.map(([dq, dr]) => [q + dq, r + dr] as const)
   const all = new Set(cells.map(key))
   const rim = new Set(cells.filter((cell) => neighbors(cell).some((n) => !all.has(key(n)))).map(key))
-  return cells.map((cell) => ({
-    cell,
-    rim: rim.has(key(cell)),
-    nearRim: !rim.has(key(cell)) && neighbors(cell).some((n) => rim.has(key(n))),
-  }))
+  return cells.map((cell) => ({ cell, rim: rim.has(key(cell)) }))
+}
+
+/** Least steps between two flowers, so their signs do not overlap. */
+export const MIN_FLOWER_GAP = 2
+
+/**
+ * The cells of the meadow, where the MCP flowers grow.
+ *
+ * WHAT: every cell within `reach` steps on each axis that `inMeadow`
+ * accepts, except the comb cells and the cells next to the comb.
+ * WHY a strip of bare ground between: the flowers stand outside the hive, so
+ * a bee that uses an MCP server flies out of it.
+ *
+ * @param inMeadow - True when a cell belongs to the meadow shape
+ * @param inComb   - True when a cell belongs to the comb
+ * @param reach    - Largest |q| and |r| to look at
+ */
+export function meadowCells(inMeadow: (cell: HexCell) => boolean, inComb: (cell: HexCell) => boolean, reach: number): HexCell[] {
+  const cells: HexCell[] = []
+  for (let q = -reach; q <= reach; q++) {
+    for (let r = -reach; r <= reach; r++) {
+      const nearComb = inComb([q, r]) || HEX_NEIGHBORS.some(([dq, dr]) => inComb([q + dq, r + dr]))
+      if (inMeadow([q, r]) && !nearComb) cells.push([q, r])
+    }
+  }
+  return cells
+}
+
+/**
+ * The cell for the flower of a new MCP server.
+ *
+ * WHAT: the free cell nearest to the comb that is at least MIN_FLOWER_GAP
+ * steps from every flower; when no free cell keeps the gap, the nearest free cell.
+ * WHY nearest first: the first flowers stand close to the hive, and the
+ * meadow fills outward as more servers come.
+ *
+ * @param cells    - The meadow cells
+ * @param flowers  - Cells that have a flower
+ * @param distance - How far a cell is from the comb (the scene measures it on the screen)
+ * @returns A free cell, or null when every cell has a flower
+ */
+export function pickFlowerCell(
+  cells: readonly HexCell[],
+  flowers: readonly HexCell[],
+  distance: (cell: HexCell) => number,
+): HexCell | null {
+  const taken = new Set(flowers.map((cell) => cell.join(',')))
+  const free = cells.filter((cell) => !taken.has(cell.join(',')))
+  if (free.length === 0) return null
+  const apart = free.filter((cell) => flowers.every((flower) => hexDistance(cell, flower) >= MIN_FLOWER_GAP))
+  return minBy(apart.length > 0 ? apart : free, (cell) => [distance(cell), cell[0], cell[1]])
 }
 
 /** Steps between two cells of the hex grid. */
@@ -100,7 +145,7 @@ function minBy<T>(items: readonly T[], keyOf: (item: T) => number[]): T {
 /**
  * The cell for the hole of a new bee.
  *
- * @param cells - Cells a hole can take (the scene leaves out flower cells)
+ * @param cells - Cells a hole can take (the comb inside its rim)
  * @param placed - Holes on the comb now
  * @param project - Project of the new bee
  * @param sessionId - Session of the new bee: picks among equal cells, the same way each time
