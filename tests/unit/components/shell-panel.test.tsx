@@ -8,7 +8,7 @@
  * and close the panel.
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import claudeDefinition from '@/lib/agent-tools/claude-code/definition'
@@ -33,6 +33,7 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
 import { chatLineHref, PanelToggle, ShellPanel } from '@/components/shell/shell-panel'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 import { createHiveModel, type HiveEvent } from '@/components/hive/hive-model'
+import type { LiveAgent } from '@/types/hive'
 
 describe('chatLineHref', () => {
   it('selects the bee on the Hive and opens the session page elsewhere', () => {
@@ -94,5 +95,25 @@ describe('ShellPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Bottom panel' }))
     expect(panel()?.hasAttribute('hidden')).toBe(false)
+  })
+
+  it('counts the agents that wait for your answer on the nav button while the panel is closed', () => {
+    const agent = (sessionId: string, waitingReason: LiveAgent['waitingReason']): LiveAgent => ({
+      sessionId, project: '/work/app', name: sessionId, turns: 1, startedAt: null, updatedAt: null,
+      state: 'waiting', waitingReason, stateSince: null, recentTools: [], skills: [], workers: 0, workerAgents: [],
+      lastCompactionAt: null, outputTokensLastMinute: 0, backgroundJobs: 0, wakeAt: null, jobs: [],
+    })
+    useHiveFeed.setState({ agents: [agent('a', 'permission'), agent('b', 'question'), agent('c', 'turn_done')] })
+    render(<Shell />)
+    const button = screen.getByRole('button', { name: 'Bottom panel' })
+    expect(button.querySelector('.sidebar-nav-badge')).toBeNull()
+
+    fireEvent.click(button)
+    expect(within(button).getByText('2')).toBeTruthy()
+    expect(button.getAttribute('title')).toBe('Show the bottom panel: 2 agents wait for your answer')
+
+    fireEvent.click(button)
+    expect(button.querySelector('.sidebar-nav-badge')).toBeNull()
+    expect(button.getAttribute('title')).toBe('Hide the bottom panel')
   })
 })

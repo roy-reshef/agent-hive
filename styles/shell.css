@@ -246,6 +246,26 @@
   box-shadow: 0 0 0 2px var(--background);
 }
 
+/* The bottom panel button while the panel is closed (shell-panel.tsx): how many agents
+   wait for your answer. WHY the color of the "?" badge: it counts the same agents. */
+.sidebar-nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--background);
+  background: var(--agent-needs-you);
+  box-shadow: 0 0 0 2px var(--background);
+}
+
 /* Sidebar agents (sidebar-agents.tsx).
    WHAT: one icon per claude in agenthive tmux, under the nav items. The ring shows the state:
    red needs you, yellow spins while it works, orange has work going on without you, green is idle.

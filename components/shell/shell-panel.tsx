@@ -5,11 +5,12 @@ import { usePathname, useRouter } from 'next/navigation'
 import { PanelBottom } from 'lucide-react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { useHiveFeed } from '@/components/hive/hive-feed'
-import { ChatTab } from '@/components/hive/chat-tab'
+import { ChatTab, waitingAgents } from '@/components/hive/chat-tab'
 import { HivePanel, usePanelOpen } from '@/components/hive/hive-panel'
 import { jobRows, JobsTab } from '@/components/hive/jobs-tab'
 import { Rankings } from '@/components/hive/rankings'
 import { TokenUsage } from '@/components/hive/token-usage'
+import { useMutedSessions } from '@/lib/hive/muted-sessions'
 
 /**
  * Where a click on a chat line goes.
@@ -67,21 +68,32 @@ export function ShellPanel({ containerRef }: { containerRef: RefObject<HTMLDivEl
 /**
  * The left nav button that opens and closes the bottom panel.
  *
+ * WHAT: while the panel is closed, a badge counts the agents that wait for
+ * your answer (the "Waiting for you" column of the Chat tab), and the
+ * tooltip says it.
+ * WHY: a closed panel shows no sign that another agent asks you something;
+ * the badge shows it from any page without taking the screen. Open, the
+ * panel shows the agents itself.
  * WHY aria-pressed and one fixed name: a screen reader then says "Bottom
  * panel, pressed" or "not pressed"; the tooltip says what a click does.
  */
 export function PanelToggle() {
   const [open, setOpen] = usePanelOpen()
+  const agents = useHiveFeed((s) => s.agents)
+  const muted = useMutedSessions()
+  const waiting = open ? 0 : waitingAgents(agents, muted).length
+  const waitTitle = waiting === 1 ? '1 agent waits for your answer' : `${waiting} agents wait for your answer`
   return (
     <button
       type="button"
       className="sidebar-nav-item"
       aria-label="Bottom panel"
       aria-pressed={open}
-      title={open ? 'Hide the bottom panel' : 'Show the bottom panel'}
+      title={open ? 'Hide the bottom panel' : waiting > 0 ? `Show the bottom panel: ${waitTitle}` : 'Show the bottom panel'}
       onClick={() => setOpen(!open)}
     >
       <PanelBottom className="sidebar-nav-icon" />
+      {waiting > 0 && <span className="sidebar-nav-badge">{waiting}</span>}
     </button>
   )
 }
