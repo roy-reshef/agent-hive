@@ -87,7 +87,7 @@ export interface LivePane {
 export interface DialogOption {
   /** The number key that picks it, such as "1" */
   key: string;
-  /** Its text, as the pane shows it */
+  /** Its text, as the pane shows it; a permission option has the home folder as ~ */
   label: string;
   /** The lines under a question choice: its description */
   detail?: string;

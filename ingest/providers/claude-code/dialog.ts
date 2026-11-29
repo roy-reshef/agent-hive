@@ -14,6 +14,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import type { DialogOption, DialogView } from '@/types/hive';
 import { promptBoxState } from '../../terminal/job-cancel';
 
@@ -90,6 +91,24 @@ function joinedLabel(option: ScreenOption, width: number): string {
 }
 
 /**
+ * The text with the home folder written as ~, as a shell writes it.
+ *
+ * WHY: claude writes full paths in permission options ("Yes, and always allow
+ * access to /home/me/dev/app/src for this session"). The home part is long and
+ * says nothing, and it pushes the end of the label, which says what the option
+ * does, further down the button.
+ * WHAT: only a whole path: "/home/me" in "/home/me2" or in "/x/home/me" stays.
+ *
+ * @param text - An option label
+ * @param home - The home folder, such as /home/me
+ */
+export function homeAsTilde(text: string, home: string): string {
+  if (home === '' || home === '/') return text;
+  const path = home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(^|[^\\w./~-])${path}(?![^/\\s)\`'",:;])`, 'g'), '$1~');
+}
+
+/**
  * The options above the footer, top first, up to option 1; null when the
  * lines there are not a list of options 1 to n.
  *
@@ -142,9 +161,10 @@ function optionsAbove(lines: readonly string[], footer: number): { options: Scre
  * answer.
  *
  * @param screen - The pane's screen text (tmux capture-pane -p)
+ * @param home   - The home folder, written as ~ in permission options
  * @returns The dialog, or null when the screen shows none that this reads
  */
-export function readDialog(screen: string): DialogView | null {
+export function readDialog(screen: string, home: string = homedir()): DialogView | null {
   const lines = screen.replace(/\s+$/, '').split('\n').map((line) => line.trimEnd());
   let footer = -1;
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - FOOTER_LINES); i--) {
@@ -187,7 +207,7 @@ export function readDialog(screen: string): DialogView | null {
   return {
     kind: 'permission',
     text,
-    options: found.options.map((option) => ({ key: option.key, label: joinedLabel(option, width) })),
+    options: found.options.map((option) => ({ key: option.key, label: homeAsTilde(joinedLabel(option, width), home) })),
     ...(textKey ? { textKey } : {}),
     answerable: true,
     signature,

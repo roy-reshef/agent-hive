@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { answerFieldOpen, readDialog } from './dialog';
+import { answerFieldOpen, homeAsTilde, readDialog } from './dialog';
 
 const WIDTH = 80;
 const RULE = '─'.repeat(WIDTH);
@@ -132,6 +132,14 @@ describe('readDialog', () => {
     expect(readDialog(edit)?.options[1].label).toBe('Yes, and switch to accept edits for this session (shift+tab)');
   });
 
+  it('writes the home folder in a permission option as ~, and keeps the text and the signature', () => {
+    const home = readDialog(bash, '/work');
+    const other = readDialog(bash, '/elsewhere');
+    expect(home?.options[1].label).toBe(`Yes, and always allow access to ~/${'a'.repeat(WIDTH - 44)}bbbb from this project`);
+    expect(home?.text).toBe(other?.text);
+    expect(home?.signature).toBe(other?.signature);
+  });
+
   it('reads an Edit prompt with its diff, and a bare "No"', () => {
     const dialog = readDialog(edit);
     expect(dialog?.text).toBe('Edit file\nnotes.md\n\n1 -hello\n1 +world\n2  second line\n\nDo you want to make this edit to notes.md?');
@@ -181,6 +189,18 @@ describe('readDialog', () => {
 
   it('reads the text from the top of the screen when the dialog is taller than the screen', () => {
     expect(readDialog(bash.split('\n').slice(4).join('\n'))?.text.startsWith('Tip: auto mode')).toBe(true);
+  });
+});
+
+describe('homeAsTilde', () => {
+  it('writes the home folder as ~ only where it is a whole path', () => {
+    expect(homeAsTilde('Yes, and always allow access to /home/me/app/src for this session', '/home/me'))
+      .toBe('Yes, and always allow access to ~/app/src for this session');
+    expect(homeAsTilde('cd /home/me && ls', '/home/me')).toBe('cd ~ && ls');
+    expect(homeAsTilde('/home/me2/app and /x/home/me/app', '/home/me')).toBe('/home/me2/app and /x/home/me/app');
+    expect(homeAsTilde('/home/me.d/x', '/home/me.d')).toBe('~/x');
+    expect(homeAsTilde('/home/meXd/x', '/home/me.d')).toBe('/home/meXd/x');
+    expect(homeAsTilde('/home/me/a', '/')).toBe('/home/me/a');
   });
 });
 

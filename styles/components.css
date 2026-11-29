@@ -551,15 +551,6 @@
   cursor: not-allowed;
 }
 
-/* WHY two lines: a label can hold a long path; the button title has all of it. */
-.dialog-answer-label {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
 .dialog-answer-detail {
   font-size: 11px;
   color: var(--muted-foreground);
