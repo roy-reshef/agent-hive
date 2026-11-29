@@ -69,7 +69,7 @@ export interface BackgroundJob {
   schedule?: string;
   /** A cron that runs again after each run */
   recurring?: boolean;
-  /** When it runs next: the /loop wake-up, or a one-shot cron (ISO) */
+  /** When it runs next (ISO): the /loop wake-up, a one-shot cron, or the next run of a recurring cron */
   nextRunAt?: string;
   /** When a cron or the /loop last ran (ISO); absent before its first run */
   lastRunAt?: string;

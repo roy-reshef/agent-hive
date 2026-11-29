@@ -18,15 +18,20 @@ import {
   type RecentTool,
 } from './live-agents-model';
 import { mcpServerName, toolFamily, toolInputSummary } from '../providers/claude-code/tools';
+import { parseCron, type CronFields } from '../providers/claude-code/cron';
 import {
   claudeLiveSignals,
   contextWindowFor,
   exitedFromTail,
   showsApprovalDialog,
   showsQuestionDialog,
+  cronDelayMs,
+  cronExpiryMs,
   listRunningJobs,
   loopJob,
   oneShotFireMs,
+  recurringNextRunMs,
+  replyNextRunMs,
   pendingWakeAt,
   runningBackgroundJobs,
   CRON_EXPIRY_MS,
@@ -283,6 +288,7 @@ describe('listRunningJobs', () => {
     const recurring = cron({ cron: '7 * * * *', prompt: 'check the deploy' });
     expect(listRunningJobs([recurring], none, none, AT_MS)).toEqual([{
       key: 'toolu_cron', kind: 'cron', taskId: '4ec6ea4e', label: 'check the deploy', startedAt: AT, schedule: '7 * * * *', recurring: true,
+      nextRunAt: expect.any(String),
     }]);
     expect(listRunningJobs([recurring], none, new Set(['4ec6ea4e']), AT_MS)).toEqual([]);
     expect(listRunningJobs([recurring], none, none, AT_MS + CRON_EXPIRY_MS - 1)).toHaveLength(1);
@@ -297,6 +303,74 @@ describe('listRunningJobs', () => {
     expect(listRunningJobs([once], none, none, fire + 59_000)).toHaveLength(1);
     expect(listRunningJobs([once], none, none, fire + 61_000)).toEqual([]);
     expect(listRunningJobs([{ ...once, results: ['Invalid cron expression'] }], none, none, AT_MS)).toEqual([]);
+  });
+  it('gives a recurring cron its next run with the delay of its reply, and keeps it for the days the reply says', () => {
+    const calledMs = new Date(2026, 10, 29, 9, 4).getTime();
+    const call: BackgroundCall = {
+      toolId: 'toolu_cron', name: 'CronCreate', input: { cron: '27 */2 * * *', prompt: 'check' }, at: new Date(calledMs).toISOString(),
+      results: ['Scheduled recurring job 778cef84 (Every 2 hours at :27). Next run: Nov 29 10:55am. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.'],
+    };
+    const nowMs = new Date(2026, 10, 29, 14, 30).getTime();
+    expect(listRunningJobs([call], none, none, nowMs)[0].nextRunAt).toBe(new Date(2026, 10, 29, 14, 55).toISOString());
+    expect(listRunningJobs([call], none, none, calledMs + 8 * 24 * 3_600_000)).toHaveLength(1);
+    expect(listRunningJobs([call], none, none, calledMs + 31 * 24 * 3_600_000)).toEqual([]);
+  });
+});
+
+describe('cronExpiryMs', () => {
+  it('reads the days of the reply, else 7 days', () => {
+    expect(cronExpiryMs('Session-only. Auto-expires after 30 days. Use CronDelete to cancel sooner.')).toBe(30 * 24 * 3_600_000);
+    expect(cronExpiryMs('Session-only. Auto-expires after 7 days.')).toBe(7 * 24 * 3_600_000);
+    expect(cronExpiryMs('Scheduled recurring job 4ec6ea4e (7 * * * *).')).toBe(CRON_EXPIRY_MS);
+  });
+});
+
+describe('replyNextRunMs', () => {
+  const called = new Date(2026, 10, 29, 9, 4).getTime();
+  it('reads the first run of the reply in local time', () => {
+    expect(replyNextRunMs('Scheduled recurring job 778cef84 (Every 2 hours at :27). Next run: Nov 29 10:55am. Session-only', called))
+      .toBe(new Date(2026, 10, 29, 10, 55).getTime());
+    expect(replyNextRunMs('Next run: Nov 30 12:35pm.', called)).toBe(new Date(2026, 10, 30, 12, 35).getTime());
+    expect(replyNextRunMs('Next run: Nov 30 12:05am.', called)).toBe(new Date(2026, 10, 30, 0, 5).getTime());
+  });
+  it('takes the next year for a run in January after a call in December', () => {
+    expect(replyNextRunMs('Next run: Jan 1 12:17am.', new Date(2026, 11, 31, 23, 50).getTime()))
+      .toBe(new Date(2027, 0, 1, 0, 17).getTime());
+  });
+  it('is null for a reply without a first run', () => {
+    expect(replyNextRunMs('Scheduled recurring job 4ec6ea4e (7 * * * *).', called)).toBeNull();
+  });
+});
+
+describe('cronDelayMs', () => {
+  const fields = (expression: string) => parseCron(expression) as CronFields;
+  const at = (hour: number, minute: number) => new Date(2026, 10, 29, hour, minute).getTime();
+  const MINUTE = 60_000;
+  it('is the first run minus the cron time before it, up to 30 min', () => {
+    expect(cronDelayMs(fields('27 */2 * * *'), at(10, 55))).toBe(28 * MINUTE);
+    expect(cronDelayMs(fields('4,19,34,49 * * * *'), at(13, 26))).toBe(7 * MINUTE);
+    expect(cronDelayMs(fields('23 */2 * * *'), at(10, 53))).toBe(30 * MINUTE);
+    expect(cronDelayMs(fields('7 * * * *'), at(10, 7))).toBe(0);
+  });
+  it('is 0 when no cron time is in the 30 min before the first run', () => {
+    expect(cronDelayMs(fields('0 0 * * *'), at(10, 55))).toBe(0);
+  });
+});
+
+describe('recurringNextRunMs', () => {
+  const at = (hour: number, minute: number) => new Date(2026, 10, 29, hour, minute).getTime();
+  it('adds the delay of the first run to the next cron time', () => {
+    expect(recurringNextRunMs('27 */2 * * *', at(10, 55), at(14, 30))).toBe(at(14, 55));
+    expect(recurringNextRunMs('27 */2 * * *', at(10, 55), at(14, 56))).toBe(at(16, 55));
+  });
+  it('gives the first run of the reply until it comes', () => {
+    expect(recurringNextRunMs('27 */2 * * *', at(10, 55), at(9, 5))).toBe(at(10, 55));
+    expect(recurringNextRunMs('not cron', at(10, 55), at(9, 5))).toBe(at(10, 55));
+  });
+  it('uses the cron time when the reply has no first run, and is null for an expression it cannot read', () => {
+    expect(recurringNextRunMs('7 * * * *', null, at(14, 30))).toBe(at(15, 7));
+    expect(recurringNextRunMs('not cron', null, at(14, 30))).toBeNull();
+    expect(recurringNextRunMs('not cron', at(10, 55), at(14, 30))).toBeNull();
   });
 });
 

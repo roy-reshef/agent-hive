@@ -18,7 +18,7 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
 }))
 vi.mock('@/components/terminal/new-agent', () => ({ useNewAgentsAvailable: () => control.on }))
 
-import { cancelBlocker, jobRows, jobWhen, JobsTab } from '@/components/hive/jobs-tab'
+import { cancelBlocker, formatNextRun, jobRows, jobWhen, JobsTab } from '@/components/hive/jobs-tab'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 
 const job = (over: Partial<BackgroundJob>): BackgroundJob => ({
@@ -53,13 +53,23 @@ describe('cancelBlocker', () => {
 })
 
 describe('jobWhen', () => {
-  it('says when each kind runs', () => {
+  it('says how each kind runs, without the time of the Next run column', () => {
     expect(jobWhen(job({}))).toBe('runs now')
-    expect(jobWhen(job({ kind: 'cron', schedule: '7 * * * *', recurring: true }))).toBe('every 7 * * * *')
+    expect(jobWhen(job({ kind: 'cron', schedule: '7 * * * *', recurring: true, nextRunAt: new Date(2026, 10, 18, 10, 7).toISOString() })))
+      .toBe('every 7 * * * *')
     expect(jobWhen(job({ kind: 'cron', schedule: '30 14 18 11 *', recurring: false, nextRunAt: new Date(2026, 10, 18, 14, 30).toISOString() })))
-      .toBe('once at 14:30')
+      .toBe('once')
     expect(jobWhen(job({ kind: 'cron', schedule: '*/5 * * * *', recurring: false }))).toBe('once: */5 * * * *')
-    expect(jobWhen(job({ kind: 'loop', nextRunAt: new Date(2026, 10, 18, 9, 5).toISOString() }))).toBe('wakes at 09:05')
+    expect(jobWhen(job({ kind: 'loop', nextRunAt: new Date(2026, 10, 18, 9, 5).toISOString() }))).toBe('wake-up')
+  })
+})
+
+describe('formatNextRun', () => {
+  const now = new Date(2026, 10, 18, 9, 30).getTime()
+  it('gives the time for today, and the date and time for another day', () => {
+    expect(formatNextRun(new Date(2026, 10, 18, 23, 55).toISOString(), now)).toBe('23:55')
+    expect(formatNextRun(new Date(2026, 10, 19, 0, 55).toISOString(), now)).toBe('Nov 19 00:55')
+    expect(formatNextRun(new Date(2026, 11, 2, 9, 0).toISOString(), now)).toBe('Dec 2 09:00')
   })
 })
 
@@ -74,7 +84,7 @@ describe('JobsTab', () => {
     cleanup()
     fetchSpy.mockReset()
     vi.unstubAllGlobals()
-    useHiveFeed.setState({ agents: [], error: null })
+    useHiveFeed.setState({ agents: [], error: null, generatedAt: null })
   })
 
   it('says when nothing runs', () => {
@@ -96,16 +106,20 @@ describe('JobsTab', () => {
     expect(second.disabled).toBe(true)
   })
 
-  it('shows when a cron last ran, between Started and When, and nothing for a job that runs once', () => {
-    useHiveFeed.setState({ agents: [agent({ jobs: [
+  it('shows when a cron last ran and runs next, between Started and When, and nothing for a job that runs once', () => {
+    useHiveFeed.setState({ generatedAt: new Date(2026, 10, 18, 9, 30).toISOString(), agents: [agent({ jobs: [
       job({}),
-      job({ key: 'toolu_2', kind: 'cron', taskId: 'c1', label: 'check', schedule: '7 * * * *', recurring: true, lastRunAt: new Date(2026, 10, 18, 9, 7).toISOString() }),
+      job({ key: 'toolu_2', kind: 'cron', taskId: 'c1', label: 'check', schedule: '7 * * * *', recurring: true,
+        lastRunAt: new Date(2026, 10, 18, 9, 7).toISOString(), nextRunAt: new Date(2026, 10, 18, 10, 7).toISOString() }),
+      job({ key: 'toolu_3', kind: 'cron', taskId: 'c2', label: 'remind', schedule: '30 14 19 11 *', recurring: false,
+        nextRunAt: new Date(2026, 10, 19, 14, 30).toISOString() }),
     ] })] })
     render(<JobsTab />)
-    expect(screen.getAllByRole('columnheader').map((th) => th.textContent).slice(3, 6)).toEqual(['Started', 'Last run', 'When'])
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent).slice(3, 7)).toEqual(['Started', 'Last run', 'Next run', 'When'])
     const cells = (label: string) => [...screen.getByText(label).closest('tr')!.querySelectorAll('td')].map((td) => td.textContent)
-    expect(cells('check')[4]).toBe('09:07')
-    expect(cells('make build')[4]).toBe('')
+    expect(cells('check').slice(4, 7)).toEqual(['09:07', '10:07', 'every 7 * * * *'])
+    expect(cells('remind').slice(4, 7)).toEqual(['', 'Nov 19 14:30', 'once'])
+    expect(cells('make build').slice(4, 7)).toEqual(['', '', 'runs now'])
   })
 
   it('asks first, then sends only the job key and says the stop was sent', async () => {

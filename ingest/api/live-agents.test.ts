@@ -23,6 +23,7 @@ vi.mock('../config', () => ({
 
 import { closeDatabase, getDatabase, initSchema, openDatabase } from '../db/index.js';
 import { listLiveAgents } from './live-agents.js';
+import { nextCronMs, parseCron, type CronFields } from '../providers/claude-code/cron.js';
 
 const NOW = Date.parse('2026-11-11T12:00:00.000Z');
 const minutesAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
@@ -142,7 +143,9 @@ describe('listLiveAgents', () => {
     if (result === 'unknown') throw new Error('unexpected');
     expect(result.agents[0].jobs).toEqual([
       { key: 'bg-running', kind: 'bash', taskId: 't-run', label: 'x', startedAt: minutesAgo(2) },
-      { key: 'cron-live', kind: 'cron', taskId: 'c-live', label: 'check c-live', startedAt: minutesAgo(2), schedule: '7 * * * *', recurring: true },
+      { key: 'cron-live', kind: 'cron', taskId: 'c-live', label: 'check c-live', startedAt: minutesAgo(2), schedule: '7 * * * *', recurring: true,
+        // Its reply gives no first run, so the next run is the cron time itself.
+        nextRunAt: new Date(nextCronMs(parseCron('7 * * * *') as CronFields, NOW) as number).toISOString() },
       { key: 'loop', kind: 'loop', label: 'go on', startedAt: minutesAgo(2), nextRunAt: new Date(NOW + 5 * 60_000).toISOString() },
     ]);
   });

@@ -16,6 +16,7 @@ import type Database from 'better-sqlite3';
 import type { BackgroundJob } from '@/types/hive';
 import type { MissionJob, MissionTimeline } from '@/types/missions';
 import type { BackgroundWork, LiveSignals } from '../types';
+import { nextCronMs, parseCron, type CronFields } from './cron';
 import { answerFieldOpen, readDialog } from './dialog';
 import { SCHEDULED_RUN_PREFIX, scheduledRunOf } from './parser';
 import { readTurnSpans } from './timeline';
@@ -158,10 +159,18 @@ const TASK_ID = /(?:with ID: |\(task )([A-Za-z0-9_-]+)/;
 const AGENT_ID = /agentId: ([A-Za-z0-9_-]+)/;
 /** The job id in a CronCreate reply: "Scheduled one-shot task 4ec6ea4e (...)". */
 const CRON_ID = /^Scheduled\b.*?\b(?:task|job) ([A-Za-z0-9_-]+)/;
+/** The first run in a CronCreate reply: "Next run: Nov 29 10:55am." */
+const REPLY_NEXT_RUN = /\bNext run: ([A-Z][a-z]{2}) (\d{1,2}) (\d{1,2}):(\d{2})([ap]m)\b/;
+/** The expiry in a CronCreate reply: "Auto-expires after 30 days." */
+const REPLY_EXPIRY = /\bAuto-expires after (\d+) days?\b/;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_MS = 24 * 60 * 60 * 1000;
 const STATUS = /<status>([^<]*)<\/status>/i;
 
-/** Recurring crons expire this long after CronCreate (the CronCreate tool says 7 days). */
-export const CRON_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+/** Recurring crons expire this long after CronCreate when its reply does not say (older claude versions: 7 days). */
+export const CRON_EXPIRY_MS = 7 * DAY_MS;
+/** The longest delay claude adds to each run of a recurring cron (the CronCreate tool says 30 min). */
+const CRON_DELAY_MAX_MS = 30 * 60_000;
 /** The longest label a job carries; the tab cuts it with an ellipsis anyway. */
 const LABEL_MAX = 200;
 
@@ -204,6 +213,84 @@ export function oneShotFireMs(cron: string, calledMs: number): number | null {
   const year = new Date(calledMs).getFullYear();
   const fire = new Date(year, month - 1, day, hour, minute).getTime();
   return fire > calledMs ? fire : new Date(year + 1, month - 1, day, hour, minute).getTime();
+}
+
+/**
+ * How long after CronCreate a recurring cron expires.
+ *
+ * WHY the reply: claude versions differ. The reply says "Auto-expires after
+ * 7 days" or "after 30 days"; a fixed 7 days hid a 30-day cron on its 8th day.
+ *
+ * @param reply - The CronCreate reply
+ */
+export function cronExpiryMs(reply: string): number {
+  const days = reply.match(REPLY_EXPIRY)?.[1];
+  return days ? Number(days) * DAY_MS : CRON_EXPIRY_MS;
+}
+
+/**
+ * The first run that a CronCreate reply gives, or null when it gives none.
+ *
+ * WHAT: "Next run: Nov 29 10:55am", in local time. The text has no year: it
+ * is the year of the call, or the next year when that time is long before the call.
+ *
+ * @param reply    - The CronCreate reply
+ * @param calledMs - When CronCreate ran
+ */
+export function replyNextRunMs(reply: string, calledMs: number): number | null {
+  const match = reply.match(REPLY_NEXT_RUN);
+  const month = match ? MONTHS.indexOf(match[1]) : -1;
+  if (!match || month < 0) return null;
+  const [, , date, hour, minute, half] = match;
+  const at = (year: number) =>
+    new Date(year, month, Number(date), (Number(hour) % 12) + (half === 'pm' ? 12 : 0), Number(minute)).getTime();
+  const year = new Date(calledMs).getFullYear();
+  return at(year) >= calledMs - DAY_MS ? at(year) : at(year + 1);
+}
+
+/**
+ * The fixed delay claude adds to each run of a recurring cron.
+ *
+ * WHAT: the first run in the CronCreate reply minus the cron time it belongs
+ * to, which is the last cron time at most CRON_DELAY_MAX_MS before it.
+ * WHY: claude runs each recurring cron a fixed time late (up to half its
+ * period, at most 30 min), so that crons do not all start at the same minute.
+ * In the transcripts each job had the same delay on every run: "27 *\/2 * * *"
+ * ran at :55 (28 min), "4,19,34,49 * * * *" at :11, :26, :41 and :56 (7 min).
+ *
+ * @param cron       - The parsed expression
+ * @param firstRunMs - The first run in the reply
+ * @returns The delay; 0 when no cron time is close enough before the first run
+ */
+export function cronDelayMs(cron: CronFields, firstRunMs: number): number {
+  let last: number | null = null;
+  for (let at = nextCronMs(cron, firstRunMs - CRON_DELAY_MAX_MS - 60_000); at !== null && at <= firstRunMs; at = nextCronMs(cron, at)) {
+    last = at;
+  }
+  return last === null ? 0 : firstRunMs - last;
+}
+
+/**
+ * When a recurring cron runs next, or null when it is not known.
+ *
+ * WHAT: the first cron time plus the delay (cronDelayMs) that is after now;
+ * before the first run, the first run of the reply.
+ * WHY the reply first: claude may skip a cron time that was close before
+ * CronCreate, and the reply says which run comes first.
+ * Limit: claude runs a cron only while its session is idle, so a busy
+ * session runs it later than this time.
+ *
+ * @param schedule   - The cron expression
+ * @param firstRunMs - The first run in the CronCreate reply; null when it gives none (then no delay)
+ * @param nowMs      - Current time
+ */
+export function recurringNextRunMs(schedule: string, firstRunMs: number | null, nowMs: number): number | null {
+  if (firstRunMs !== null && nowMs < firstRunMs) return firstRunMs;
+  const cron = parseCron(schedule);
+  if (!cron) return null;
+  const delayMs = firstRunMs === null ? 0 : cronDelayMs(cron, firstRunMs);
+  const at = nextCronMs(cron, nowMs - delayMs);
+  return at === null ? null : at + delayMs;
 }
 
 /**
@@ -255,9 +342,11 @@ function jobOf(call: BackgroundCall): BackgroundJob | null {
  * Rules: a job ends with a task notification that ends it (see endsJob), with
  * a TaskStop of its task id (TaskStop writes no notification), or, for a
  * Monitor that is not persistent, at its timeout_ms. A cron ends with a
- * CronDelete of its id; a recurring one CRON_EXPIRY_MS after CronCreate; a
- * one-shot one after it fires (nextRunAt plus WAKE_GRACE_MS). A job called
- * before the claude process started died with an earlier process (claude --resume).
+ * CronDelete of its id; a recurring one at the expiry of its reply
+ * (cronExpiryMs); a one-shot one after it fires (nextRunAt plus
+ * WAKE_GRACE_MS). A recurring cron gets its next run (recurringNextRunMs).
+ * A job called before the claude process started died with an earlier
+ * process (claude --resume).
  *
  * WHY TaskStop: in the transcripts, 18 of 25 jobs with no end notification
  * were stopped with TaskStop, so without that rule they would stay forever.
@@ -284,9 +373,12 @@ export function listRunningJobs(
     if (call.results.some((text) => endsJob(call, text))) return [];
     if (job.kind === 'cron') {
       if (deletedCronIds.has(job.taskId ?? '')) return [];
-      if (job.recurring && nowMs > startMs + CRON_EXPIRY_MS) return [];
+      const reply = call.results[0] ?? '';
+      if (job.recurring && nowMs > startMs + cronExpiryMs(reply)) return [];
       if (job.nextRunAt && nowMs > Date.parse(job.nextRunAt) + WAKE_GRACE_MS) return [];
-      return [job];
+      if (!job.recurring) return [job];
+      const nextMs = recurringNextRunMs(job.schedule ?? '', call.at ? replyNextRunMs(reply, startMs) : null, nowMs);
+      return [nextMs === null ? job : { ...job, nextRunAt: new Date(nextMs).toISOString() }];
     }
     if (job.taskId && stoppedTaskIds.has(job.taskId)) return [];
     const timeoutMs = call.name === 'Monitor' && call.input.persistent !== true ? call.input.timeout_ms : undefined;

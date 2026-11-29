@@ -6,9 +6,10 @@
  *
  * WHAT: reads the shared hive feed, so it adds no poll. Last run: when a cron
  * or the /loop last ran; empty before its first run and for the other jobs,
- * which run once. Cancel asks first;
- * then the BFF has ingest type a stop request into the session's tmux pane
- * and press Enter. The row says "Stop sent" until a feed snapshot no longer
+ * which run once. Next run: when a cron or the /loop runs next (ingest adds
+ * claude's fixed delay to a recurring cron). When: how often it runs.
+ * Cancel asks first; then the BFF has ingest type a stop request into the
+ * session's tmux pane and press Enter. The row says "Stop sent" until a feed snapshot no longer
  * has the job.
  * WHY a confirm step: the stop request costs the session one model turn.
  * WHY Cancel only for agenthive tmux sessions: ingest can type only into a
@@ -58,15 +59,34 @@ export function cancelBlocker({ agent }: JobRow, controlOn: boolean): string | n
 }
 
 /**
- * When the job runs: now, on its cron schedule, or at its next wake-up.
+ * How the job runs: now, on its cron schedule, once, or as a /loop wake-up.
+ *
+ * WHY no time: the Next run column has it. A one-shot cron with no known
+ * time shows its expression in its place.
  *
  * @param job - The job
  */
 export function jobWhen(job: BackgroundJob): string {
-  const at = job.nextRunAt ? formatClock(new Date(job.nextRunAt)) : ''
-  if (job.kind === 'loop') return `wakes at ${at}`
-  if (job.kind === 'cron') return job.recurring ? `every ${job.schedule}` : `once${at ? ` at ${at}` : `: ${job.schedule}`}`
+  if (job.kind === 'loop') return 'wake-up'
+  if (job.kind === 'cron') return job.recurring ? `every ${job.schedule}` : job.nextRunAt ? 'once' : `once: ${job.schedule}`
   return 'runs now'
+}
+
+const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+
+/**
+ * The next run as HH:MM, with the date before it when it is not today.
+ *
+ * WHY the date: a one-shot or a daily cron can run tomorrow or later, and a
+ * bare time then reads as today.
+ *
+ * @param nextRunAt - When the job runs next (ISO)
+ * @param nowMs     - Now: the time of the feed snapshot
+ */
+export function formatNextRun(nextRunAt: string, nowMs: number): string {
+  const at = new Date(nextRunAt)
+  const clock = formatClock(at)
+  return at.toDateString() === new Date(nowMs).toDateString() ? clock : `${MONTH_DAY.format(at)} ${clock}`
 }
 
 /**
@@ -103,6 +123,8 @@ export function JobsTab() {
   const { toolId, href } = useAgentTool()
   const agents = useHiveFeed((s) => s.agents)
   const error = useHiveFeed((s) => s.error)
+  // NaN before the first snapshot: the next runs then show their date too.
+  const nowMs = Date.parse(useHiveFeed((s) => s.generatedAt) ?? '')
   const controlOn = useNewAgentsAvailable(toolId)
   const [cancels, setCancels] = useState<Record<string, CancelState>>({})
   const rows = jobRows(agents)
@@ -135,6 +157,7 @@ export function JobsTab() {
             <th>Session</th>
             <th>Started</th>
             <th>Last run</th>
+            <th title="The earliest time: claude runs a cron or the /loop only while its session is idle">Next run</th>
             <th>When</th>
             <th aria-label="Cancel" />
           </tr>
@@ -154,6 +177,7 @@ export function JobsTab() {
                 </td>
                 <td className="num">{job.startedAt ? formatClock(new Date(job.startedAt)) : ''}</td>
                 <td className="num">{job.lastRunAt ? formatClock(new Date(job.lastRunAt)) : ''}</td>
+                <td className="num">{job.nextRunAt ? formatNextRun(job.nextRunAt, nowMs) : ''}</td>
                 <td className="hive-jobs-when">{jobWhen(job)}</td>
                 <td className="hive-jobs-action">
                   <div className="hive-jobs-action-row">
