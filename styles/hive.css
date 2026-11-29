@@ -410,9 +410,12 @@
 }
 
 /* Chat tab (components/hive/chat-tab.tsx): while an agent waits for your
-   answer, the "Waiting for you" column at the left and the log at the right.
-   WHY a column: the panel is 200 px high by default, and a strip above the
-   log would leave no room for the log. */
+   answer, the "Waiting for you" cards at the left and the log at the right.
+   The cards are up to 3 in a row (--waiting-columns, from the count, so one
+   card does not take the width of three), and more go to rows below.
+   WHY at the left: the panel is 200 px high by default, and a strip above
+   the log would leave no room for the log. WHY at most 75% wide: the log
+   keeps a quarter of the panel; the cards get narrower. */
 .hive-chat {
   flex: 1;
   min-height: 0;
@@ -425,10 +428,13 @@
 }
 
 .hive-chat-waiting {
-  flex: 0 0 min(440px, 45%);
+  flex: 0 1 auto;
+  max-width: 75%;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(var(--waiting-columns, 1), minmax(0, 440px));
+  align-content: start;
+  align-items: start;
   gap: 8px;
   padding-right: 12px;
   overflow-y: auto;
@@ -436,6 +442,7 @@
 }
 
 .hive-chat-title {
+  grid-column: 1 / -1;
   margin: 0;
   font-size: 12px;
   font-weight: 600;
@@ -445,7 +452,6 @@
 .hive-chat-item {
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
   gap: 6px;
   padding: 8px;
   background: var(--card);

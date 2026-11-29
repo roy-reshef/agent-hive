@@ -77,6 +77,19 @@ describe('ChatTab', () => {
     expect(within(item).getByRole('link', { name: 'Open terminal' }).getAttribute('href')).toBe('/claude-code/sessions/s1?terminal=1')
   })
 
+  it('puts up to 3 waiting agents side by side, and more in a new row', () => {
+    const columns = (count: number) => {
+      useHiveFeed.setState({ agents: Array.from({ length: count }, (_, i) => agent({ sessionId: `s${i}`, name: `agent ${i}` })) })
+      const { unmount } = render(<ChatTab events={[]} onSelect={() => {}} />)
+      const value = screen.getByRole('region', { name: 'Waiting for you' }).style.getPropertyValue('--waiting-columns')
+      unmount()
+      return value
+    }
+    expect(columns(1)).toBe('1')
+    expect(columns(2)).toBe('2')
+    expect(columns(5)).toBe('3')
+  })
+
   it('says why it cannot answer an agent outside agenthive tmux, and links its session', () => {
     useHiveFeed.setState({ agents: [agent({ pane: undefined })] })
     render(<ChatTab events={[]} onSelect={() => {}} />)
