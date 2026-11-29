@@ -367,16 +367,31 @@ export function listLiveAgents(
 /** The dialogs seen on agent panes, kept between reads (see withPaneDialogs). */
 const paneDialogsSeen: PaneDialogsSeen = new Map();
 
-liveAgentsRoutes.get('/api/v1/live-agents', async (c) => {
-  // No tmux (not installed, or no agenthive session yet) gives no panes: the time rule only.
-  const socket = tmuxSocketFromEnv();
-  const rawSource = c.req.query('source');
-  if (rawSource && !isTraceSource(rawSource)) return c.json({ error: 'Invalid source parameter' }, 400);
-  const source = rawSource && isTraceSource(rawSource) ? rawSource : undefined;
+/**
+ * The live agents with the dialog on each pane: what the route answers, and
+ * what the phase recorder logs (metrics/phase-recorder.ts).
+ *
+ * WHY one function for both: the permission prompts come only from the pane
+ * screens, and both must see the same waits with the same start times
+ * (paneDialogsSeen).
+ *
+ * @param db      - Open DB
+ * @param nowMs   - Current time
+ * @param socket  - tmux server name; no tmux gives no panes, the time rule only
+ * @param profile - Optional profile name
+ * @param source  - Optional provider id
+ * @returns The response, or 'unknown' for an unknown profile
+ */
+export async function readLiveAgents(
+  db: Database.Database,
+  nowMs: number,
+  socket: string,
+  profile?: string,
+  source?: TraceSource,
+): Promise<LiveAgentsResponse | 'unknown'> {
   const panes = await listSessionPanes(socket);
-  const result = listLiveAgents(getDatabase(), Date.now(), c.req.query('profile') || undefined, panes, source);
-  if (result === 'unknown') return c.json(UNKNOWN_PROFILE_ERROR, 400);
-  const db = getDatabase();
+  const result = listLiveAgents(db, nowMs, profile, panes, source);
+  if (result === 'unknown') return result;
   const agents = await withPaneDialogs(
     result.agents,
     (paneId) => capturePaneScreen(socket, paneId),
@@ -390,5 +405,14 @@ liveAgentsRoutes.get('/api/v1/live-agents', async (c) => {
     result.generatedAt,
     (agent, screen) => signalsOfSession(db, agent.sessionId).readDialog(screen),
   );
-  return c.json({ ...result, agents });
+  return { ...result, agents };
+}
+
+liveAgentsRoutes.get('/api/v1/live-agents', async (c) => {
+  const rawSource = c.req.query('source');
+  if (rawSource && !isTraceSource(rawSource)) return c.json({ error: 'Invalid source parameter' }, 400);
+  const source = rawSource && isTraceSource(rawSource) ? rawSource : undefined;
+  const result = await readLiveAgents(getDatabase(), Date.now(), tmuxSocketFromEnv(), c.req.query('profile') || undefined, source);
+  if (result === 'unknown') return c.json(UNKNOWN_PROFILE_ERROR, 400);
+  return c.json(result);
 });

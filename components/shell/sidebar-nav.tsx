@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { CircleHelp, Hexagon, List, Settings, Target, type LucideIcon } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -8,7 +8,7 @@ import { useAgentTool, useAllLiveAgents } from '@/lib/agent-tools/client-hooks'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 import { agentAttention, needsYou, sessionIdOfPath } from '@/lib/hive/attention'
 import { isMuted, useMutedSessions } from '@/lib/hive/muted-sessions'
-import { usePageAttended, useSeenSessions } from '@/lib/hive/seen-sessions'
+import { reportSeen, seenReportKey, usePageAttended, useSeenSessions } from '@/lib/hive/seen-sessions'
 import { NewAgentButton } from '@/components/terminal/new-agent'
 import { EndSessionPopover } from '@/components/terminal/end-session'
 import { cn } from '@/lib/utils'
@@ -59,7 +59,19 @@ function SidebarNavInner() {
   // The dot counts every profile, whatever the filter says, as the Missions page does.
   // A muted session never counts: you turned its signals off.
   const muted = useMutedSessions()
-  const { agents: allAgents } = useAllLiveAgents(toolId)
+  const { agents: allAgents, generatedAt: allGeneratedAt } = useAllLiveAgents(toolId)
+
+  // The metrics log gets your first look at each phase of the open session's
+  // agent (see seenReportKey). WHY after the first read only: before it, a
+  // live agent looks "not live", and the look would count twice.
+  const reportedKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeSessionId || !attended || allGeneratedAt === null) return
+    const key = seenReportKey(activeSessionId, allAgents.find((agent) => agent.sessionId === activeSessionId))
+    if (key === reportedKey.current) return
+    reportedKey.current = key
+    reportSeen(toolId, activeSessionId)
+  }, [activeSessionId, attended, allAgents, allGeneratedAt, toolId])
   const profiles = useProfileNames()
   const needYou = allAgents.filter((agent) =>
     needsYou(agentAttention(agent, seenNow[agent.sessionId], isMuted(muted, agent.sessionId)))).length

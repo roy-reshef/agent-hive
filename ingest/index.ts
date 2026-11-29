@@ -14,11 +14,14 @@ import { deleteSessionsOutsideRetention, reclaimFreeSpace, retentionCutoffIso } 
 import { sessionsRoutes } from './api/sessions.js';
 import { profilesRoutes } from './api/profiles.js';
 import { planUsageRoutes } from './api/plan-usage.js';
-import { liveAgentsRoutes, signalsOfSession } from './api/live-agents.js';
+import { liveAgentsRoutes, readLiveAgents, signalsOfSession } from './api/live-agents.js';
 import { missionsRoutes } from './api/missions.js';
 import { turnsRoutes } from './api/turns.js';
 import { overviewRoutes } from './api/overview.js';
 import { notesRoutes } from './api/notes.js';
+import { seenRoutes } from './api/seen.js';
+import { insertPhases, readLastPhases } from './db/metrics-log.js';
+import { GONE_KEPT_MS, startPhaseRecorder, type PhaseRecorder } from './metrics/phase-recorder.js';
 import { createPinsRoutes, defaultPinsDeps } from './api/pins.js';
 import { createCleanupSettingsRoutes, defaultCleanupDeps } from './api/cleanup-settings.js';
 import { pinnedSessionIds } from './db/pins.js';
@@ -48,6 +51,7 @@ export const app = new Hono();
 let context: ServiceContext | null = null;
 let retentionTimer: ReturnType<typeof setInterval> | null = null;
 let stopPaneWatch: (() => void) | null = null;
+let phaseRecorder: PhaseRecorder | null = null;
 
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -134,6 +138,7 @@ app.route('/', missionsRoutes);
 app.route('/', turnsRoutes);
 app.route('/', overviewRoutes);
 app.route('/', notesRoutes);
+app.route('/', seenRoutes);
 app.route('/', createPinsRoutes(defaultPinsDeps()));
 app.route('/', createCleanupSettingsRoutes(defaultCleanupDeps()));
 
@@ -225,7 +230,10 @@ export async function start(): Promise<void> {
       const screen = await capturePaneScreen(socket, paneId);
       return screen ? signalsOfSession(getDatabase(), sessionId).readDialog(screen)?.signature ?? null : null;
     };
-    stopPaneWatch = watchPanes(() => paneStateKey(() => listSessionPanes(socket), dialogOf), () => sseManager.emit('panes_changed', {}));
+    stopPaneWatch = watchPanes(() => paneStateKey(() => listSessionPanes(socket), dialogOf), () => {
+      sseManager.emit('panes_changed', {});
+      phaseRecorder?.poke();
+    });
 
     logger.info(`Ingest service listening on port ${config.port}`);
     logger.debug(`Health check: http://${config.host}:${config.port}/health`);
@@ -303,6 +311,19 @@ async function initializeSourcesAndSync(): Promise<void> {
     active.syncState.startupComplete = true;
     active.syncState.currentSource = null;
 
+    // WHY after the warmup: the live sessions are indexed then, so the first
+    // read does not log them as gone.
+    phaseRecorder = startPhaseRecorder({
+      readAgents: async () => {
+        const nowMs = Date.now();
+        const live = await readLiveAgents(getDatabase(), nowMs, tmuxSocketFromEnv());
+        if (live === 'unknown') throw new Error('No profile filter, so no unknown profile');
+        return { agents: live.agents, nowIso: new Date(nowMs).toISOString() };
+      },
+      readLast: () => readLastPhases(getDatabase(), new Date(Date.now() - GONE_KEPT_MS).toISOString()),
+      write: (rows) => insertPhases(getDatabase(), rows),
+    });
+
     logger.info('Starting file watcher...');
     await watcher.start();
 
@@ -347,6 +368,9 @@ export async function stop(): Promise<void> {
 
     stopPaneWatch?.();
     stopPaneWatch = null;
+
+    await phaseRecorder?.stop(new Date().toISOString());
+    phaseRecorder = null;
 
     if (context?.watcher) {
       logger.info('Stopping file watcher...');

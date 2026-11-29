@@ -9,7 +9,7 @@
 
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pageAttended, parseSeen, SEEN_STORAGE_KEY, useSeenSessions, withSeen } from './seen-sessions'
+import { pageAttended, parseSeen, reportSeen, SEEN_STORAGE_KEY, seenReportKey, useSeenSessions, withSeen } from './seen-sessions'
 
 describe('parseSeen', () => {
   it('keeps number values only', () => {
@@ -61,3 +61,26 @@ describe('pageAttended', () => {
   })
 })
 
+describe('seenReportKey', () => {
+  it('is one key for all work, one for each wait, and one for a session with no live agent', () => {
+    const work1 = seenReportKey('a', { state: 'thinking', stateSince: '2026-11-29T10:00:00.000Z' })
+    const work2 = seenReportKey('a', { state: 'tool', stateSince: '2026-11-29T10:01:00.000Z' })
+    const done1 = seenReportKey('a', { state: 'waiting', waitingReason: 'turn_done', stateSince: '2026-11-29T10:02:00.000Z' })
+    const done2 = seenReportKey('a', { state: 'waiting', waitingReason: 'turn_done', stateSince: '2026-11-29T10:09:00.000Z' })
+    expect(work1).toBe(work2)
+    expect(new Set([work1, done1, done2, seenReportKey('a')]).size).toBe(4)
+    expect(seenReportKey('b')).not.toBe(seenReportKey('a'))
+  })
+})
+
+describe('reportSeen', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('posts the look to the BFF and ignores a failure', async () => {
+    const fetchSpy = vi.fn(async () => { throw new Error('offline') })
+    vi.stubGlobal('fetch', fetchSpy)
+    expect(() => reportSeen('claude-code', 'a b')).not.toThrow()
+    await Promise.resolve()
+    expect(fetchSpy).toHaveBeenCalledWith('/api/agent-tools/claude-code/sessions/a%20b/seen', { method: 'POST' })
+  })
+})

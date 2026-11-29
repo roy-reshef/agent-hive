@@ -1,10 +1,10 @@
 -- AgentHive ingest index: the Claude Code session files, parsed into SQLite,
--- plus the user's session notes.
+-- plus the user's session notes, mission pins and metrics log.
 --
 -- WHAT: the complete schema. ingest/db/index.ts runs this file at each start.
 -- To change the schema, edit this file and raise SCHEMA_VERSION in
 -- ingest/db/index.ts: ingest then rebuilds the index from the session files
--- and keeps session_notes and mission_pins.
+-- and keeps session_notes, mission_pins and the metrics log.
 
 -- ============================================================================
 -- Sessions
@@ -276,6 +276,38 @@ CREATE TABLE IF NOT EXISTS mission_pins (
   file_path TEXT NOT NULL,
   pinned_at TEXT NOT NULL
 );
+
+-- ============================================================================
+-- Metrics log: when each live agent worked or waited, and when you looked at
+-- a session page (db/metrics-log.ts). User data that the session files do not
+-- hold, so a rebuild of the index leaves both tables in place.
+-- ============================================================================
+
+-- One row each time a live agent starts a new phase. phase: 'working', a
+-- waiting reason (question, permission, turn_done, interrupted, new_session),
+-- or 'gone' when it left the live agents. at: when the phase began. since:
+-- the agent's stateSince then, which tells two waits of one kind apart. A
+-- phase ends at the next row of its session.
+CREATE TABLE IF NOT EXISTS agent_phases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  at TEXT NOT NULL,
+  since TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_phases_at ON agent_phases(at);
+CREATE INDEX IF NOT EXISTS idx_agent_phases_session ON agent_phases(session_id, id);
+
+-- One row each time you look at a session page after its agent changed phase
+-- (lib/hive/seen-sessions.ts sends it).
+CREATE TABLE IF NOT EXISTS session_seen (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_seen_session ON session_seen(session_id, at);
 
 -- ============================================================================
 -- WAL mode

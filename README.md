@@ -21,6 +21,7 @@ tmux -L agenthive --> the claude sessions you started with `agenthive claude`
 
 - The index keeps the last 30 days of sessions (`INGEST_RETENTION_DAYS`).
 - New and changed session files show in the browser at once (server-sent events).
+- ingest logs when each live agent works or waits for you, and when you look at a session page, for the coming metrics page. A re-index keeps this log.
 - Cost is an estimate from a built-in price table (`ingest/pricing/model-pricing.ts`). Claude Code does not record cost in its session files.
 
 ## Features

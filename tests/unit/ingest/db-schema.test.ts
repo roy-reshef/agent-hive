@@ -56,10 +56,12 @@ describe('ingest database schema', () => {
 
     const db = getDatabase();
     expect(tableNames(db)).toEqual([
+      'agent_phases',
       'ingest_file_cursors',
       'messages',
       'mission_pins',
       'session_notes',
+      'session_seen',
       'session_token_daily',
       'sessions',
       'subagent_links',
@@ -122,6 +124,22 @@ describe('ingest database schema', () => {
     expect(db.prepare('SELECT name, session_id, file_path FROM mission_pins').all()).toEqual([
       { name: 'app', session_id: 's-1', file_path: '/x/s-1.jsonl' },
     ]);
+  });
+
+  it('rebuilds a DB of another schema version and leaves its metrics log in place', () => {
+    openTestDatabase('rebuild-metrics');
+    initSchema();
+    const db = getDatabase();
+    db.exec(`
+      INSERT INTO agent_phases (session_id, phase, at, since) VALUES ('s-1', 'turn_done', '2026-11-29T10:00:00.000Z', '2026-11-29T10:00:00.000Z');
+      INSERT INTO session_seen (session_id, at) VALUES ('s-1', '2026-11-29T10:05:00.000Z');
+    `);
+    db.pragma(`user_version = ${SCHEMA_VERSION + 2}`);
+
+    initSchema();
+
+    expect(db.prepare('SELECT session_id, phase FROM agent_phases').all()).toEqual([{ session_id: 's-1', phase: 'turn_done' }]);
+    expect(db.prepare('SELECT session_id, at FROM session_seen').all()).toEqual([{ session_id: 's-1', at: '2026-11-29T10:05:00.000Z' }]);
   });
 
   it('rebuilds a DB of another schema version that has no notes table', () => {

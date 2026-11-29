@@ -8,6 +8,8 @@
  */
 
 import { useCallback, useState, useSyncExternalStore } from 'react'
+import { toolUrl } from '@/lib/agent-tools/client/api'
+import type { LiveAgent } from '@/types/hive'
 import type { SeenSessions } from './attention'
 
 export const SEEN_STORAGE_KEY = 'agenthive:seen-sessions'
@@ -74,6 +76,39 @@ export function useSeenSessions(): { seen: SeenSessions; markSeen: (sessionId: s
     })
   }, [])
   return { seen, markSeen }
+}
+
+/**
+ * The key of one look at a session page, for the metrics log: the session
+ * and the phase of its agent.
+ *
+ * WHAT: a wait (a finished turn, a question, a permission prompt) is its
+ * reason and its start; all work is one phase; a session with no live agent
+ * is one more.
+ * WHY: the metric "time from a finished turn to your look" needs the first
+ * look after each wait starts, not a look at each refresh of the page. A
+ * working agent changes its state many times a turn.
+ *
+ * @param sessionId - The session page you look at
+ * @param agent     - Its live agent, if it is live
+ */
+export function seenReportKey(sessionId: string, agent?: Pick<LiveAgent, 'state' | 'waitingReason' | 'stateSince'>): string {
+  if (!agent) return `${sessionId}\nnot live`
+  if (agent.state !== 'waiting') return `${sessionId}\nworking`
+  return `${sessionId}\n${agent.waitingReason ?? ''}\n${agent.stateSince ?? ''}`
+}
+
+/**
+ * Tell ingest that you look at a session page now (the metrics log).
+ *
+ * WHY no error on failure: a lost look makes one metric a little less exact;
+ * the page must not show an error for it.
+ *
+ * @param toolId    - Current tool
+ * @param sessionId - The session page you look at
+ */
+export function reportSeen(toolId: string, sessionId: string): void {
+  void fetch(toolUrl(toolId, `/sessions/${encodeURIComponent(sessionId)}/seen`), { method: 'POST' }).catch(() => {})
 }
 
 /**

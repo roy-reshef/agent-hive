@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import definition from '@/lib/agent-tools/claude-code/definition'
@@ -132,6 +132,31 @@ describe('SidebarNav', () => {
     render(<SidebarNav />)
     expect(screen.getByLabelText('1 need you')).toBeTruthy()
     expect(window.localStorage.getItem('agenthive:seen-sessions')).toBeNull()
+  })
+
+  it('reports your first look at each phase of the open session agent, only while you see the page', () => {
+    const fetchSpy = vi.fn(async () => Response.json({ seenAt: '2026-11-15T09:00:00.000Z' }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    nav.pathname = '/claude-code/sessions/a'
+    setAgents([{ sessionId: 'a', state: 'waiting', waitingReason: 'turn_done', stateSince: '2026-11-15T08:00:00.000Z' }])
+    // Other parts of the nav read from the BFF too: count the looks only.
+    const looks = () => (fetchSpy.mock.calls as unknown as Array<[string, RequestInit]>).filter(([url]) => url.endsWith('/seen'))
+    const { rerender } = render(<SidebarNav />)
+    expect(looks()).toEqual([])
+
+    focus.mockReturnValue(true)
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(looks()).toHaveLength(1)
+    expect(looks()[0]).toEqual([expect.stringMatching(/\/sessions\/a\/seen$/), { method: 'POST' }])
+
+    rerender(<SidebarNav />)
+    expect(looks()).toHaveLength(1)
+
+    act(() => setAgents([{ sessionId: 'a', state: 'waiting', waitingReason: 'turn_done', stateSince: '2026-11-15T09:00:00.000Z' }]))
+    rerender(<SidebarNav />)
+    expect(looks()).toHaveLength(2)
+    vi.unstubAllGlobals()
   })
 
   it('lists the agent icons between the nav items and Help', () => {

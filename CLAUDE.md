@@ -41,6 +41,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `lib/agent-tools/` | The tool registry (UI definition) and `createSourceAdapter()` for the BFF routes. |
 | `lib/hive/`, `lib/notifications/`, `lib/settings/` | The attention rule (which agent needs you), desktop notifications, the settings sections. |
 | `ingest/sync/`, `ingest/turns/` | Discovery, skip cache and incremental cursors; turn assembly. |
+| `ingest/metrics/` | The phase recorder: when each live agent works or waits, for the metrics. |
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
@@ -70,8 +71,8 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 
 ### Database
 
-- The DB is an index of the session files, plus the user's notes (`session_notes`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
-- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables, runs `schema.sql`, puts the notes back and indexes the session files again.
+- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
+- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
 - Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
 
 ### Language
