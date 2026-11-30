@@ -140,7 +140,10 @@ build() {
     node -e "require('better-sqlite3')(':memory:').close(); require('node-pty')" 2>/dev/null ||
       corepack pnpm rebuild better-sqlite3 node-pty
     clear_dev_types "$REPO_ROOT"
-    corepack pnpm build:all
+    # WHY not `build:all`: it calls a bare `pnpm`, which is not on PATH when
+    # corepack has no pnpm shim (e.g. after nvm installs a new Node).
+    corepack pnpm build
+    corepack pnpm build:ingest
     rm -rf .next/standalone/.next/static .next/standalone/public
     cp -r .next/static .next/standalone/.next/static
     cp -r public .next/standalone/public
