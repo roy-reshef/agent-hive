@@ -10,9 +10,11 @@
  * page tells you where to look, without a model.
  * WHY the same rule as the sidebar (needsYouReason): the page and the red
  * icons must agree on who needs you. A muted session never needs you here.
- * WHY an unnamed session only while it needs you: the page must not miss an
- * agent that waits for you, but the cards are for the work you named. A
- * pinned one stays: you chose to keep it.
+ * WHY every session in an agenthive pane, named or not: a claude you left open
+ * is work you must not have to remember, also after you saw its last turn. A
+ * pane session that no mission lists gets its card from the live feed
+ * (liveOnlyMission). Outside a pane, an unnamed session has a card only while
+ * it needs you, or when you pinned it: the cards are for the work you named.
  * WHY a press resumes a pinned mission that does not run: you pinned it to
  * come back to it, so one click starts its claude again (resumesOnPress).
  */
@@ -20,7 +22,7 @@
 import { projectLabel } from '@/components/hive/hive-model'
 import type { LiveAgent } from '@/types/hive'
 import type { Mission } from '@/types/missions'
-import { needsYouReason, type NeedsYouReason, type SeenSessions } from './attention'
+import { needsYouReason, paneAgents, type NeedsYouReason, type SeenSessions } from './attention'
 import { isMuted, type MutedSessions } from './muted-sessions'
 
 /** A wait for you at least this long shows as late. */
@@ -48,6 +50,8 @@ export interface MissionRow {
   promptsAfterRecap: number | null
   /** Its notifications are off: it never waits for you here */
   muted: boolean
+  /** Built from the live feed (liveOnlyMission): it has no facts from the transcript */
+  liveOnly?: true
 }
 
 /**
@@ -80,7 +84,26 @@ export function needsYouState(state: MissionState): state is NeedsYouReason {
 }
 
 /**
- * The cards, in page order.
+ * A mission of a live agent that no mission lists.
+ *
+ * WHAT: its name, profile and folder come from the live feed; it has no facts.
+ * The name is the one the sidebar shows (agentLabel and missionName agree).
+ * WHY: every session in a pane has a card, but the missions API does not know
+ * a claude before its first prompt, and shows only the newest of the sessions
+ * with one name.
+ *
+ * @param agent - The live agent
+ */
+function liveOnlyMission(agent: LiveAgent): Mission {
+  return {
+    name: agent.name.trim(), unnamed: true, profile: agent.profile ?? '', sessionId: agent.sessionId,
+    project: agent.project, branch: agent.branch ?? null, sessions: 1, updatedAt: agent.updatedAt,
+    recap: null, lastAsk: null, lastAnswer: null, turnTimes: [], edits: [], timeline: { turns: [], jobs: [] },
+  }
+}
+
+/**
+ * The cards, in page order: the missions, then the agents in a pane that no mission lists.
  *
  * @param missions - The missions, newest activity first (the API order)
  * @param agents   - The live agents of every profile
@@ -96,7 +119,9 @@ export function missionRows(
   muted: MutedSessions = {},
 ): MissionRow[] {
   const bySession = new Map(agents.map((agent) => [agent.sessionId, agent]))
-  const rows = missions.map((mission): MissionRow => {
+  const listed = new Set(missions.map((mission) => mission.sessionId))
+  const liveOnly = new Set(paneAgents(agents).filter((agent) => !listed.has(agent.sessionId)).map(liveOnlyMission))
+  const rows = [...missions, ...liveOnly].map((mission): MissionRow => {
     const agent = bySession.get(mission.sessionId) ?? null
     const seenAt = seen[mission.sessionId]
     const rowMuted = isMuted(muted, mission.sessionId)
@@ -116,12 +141,13 @@ export function missionRows(
       },
       promptsAfterRecap: Number.isNaN(recapMs) ? null : countAfter(mission.turnTimes, recapMs),
       muted: rowMuted,
+      ...(liveOnly.has(mission) && { liveOnly: true as const }),
     }
   })
   // A stable sort: the cards that need you first, longest wait first; the rest keep their order.
   const rank = (row: MissionRow) => (needsYouState(row.state) ? 0 : 1)
   return rows
-    .filter((row) => !row.mission.unnamed || row.mission.pinnedAt || needsYouState(row.state))
+    .filter((row) => !row.mission.unnamed || row.mission.pinnedAt || row.agent?.pane || needsYouState(row.state))
     .sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? (b.waitMs ?? -1) - (a.waitMs ?? -1) : 0))
 }
 
@@ -149,7 +175,7 @@ export function resumesOnPress(row: MissionRow): boolean {
 
 /**
  * The name of a mission as the page shows it: the name you gave, Claude's
- * title of an unnamed session, or its folder.
+ * title of an unnamed session, or its folder. The sidebar uses the same rule.
  *
  * @param mission - The mission
  */
@@ -159,7 +185,8 @@ export function missionName(mission: Mission): string {
 
 /**
  * A key for one mission in a list.
- * WHY the session id of an unnamed one: two unnamed sessions can get the same title.
+ * WHY the session id of an unnamed one: two unnamed sessions can get the same
+ * title, and a liveOnly one can have the name of a mission.
  *
  * @param mission - The mission
  */

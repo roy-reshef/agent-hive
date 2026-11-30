@@ -4,7 +4,7 @@
  * WHAT: the missions, newest activity first. A mission is the root sessions
  * with the same name you gave (/rename) in one profile. A live root session
  * you did not name is a mission of its own (unnamed), so the page can show it
- * while it needs you. For the newest
+ * while it runs in a pane or needs you. For the newest
  * session of each: claude's latest recap, your last prompt, the agent's last
  * text reply, the start times of your prompts and the files it changed.
  * For all its sessions: the timeline of the last MISSION_TIMELINE_MS (the
@@ -156,7 +156,8 @@ function buildMission(
  * @param paneIds    - Session ids that run in an agenthive tmux pane: in the list however old
  *
  * WHY the live window for unnamed sessions: the page shows one only while it
- * needs you, and only a live agent can. The live agents use the same window.
+ * runs in a pane or needs you, and only a live agent can. The live agents use
+ * the same window.
  * @param source     - Optional provider id: only its sessions (the BFF scopes by its [tool])
  */
 export function listMissions(

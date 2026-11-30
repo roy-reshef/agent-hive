@@ -4,7 +4,8 @@
  * Missions page: where each mission stands, to catch up.
  *
  * WHAT: a timeline of the last hours (see MissionTimeline), then one card
- * per mission (a session you named with /rename, see lib/hive/missions): what it does now, claude's latest recap, your last
+ * per mission (a session you named with /rename, or one that runs in an
+ * agenthive pane, see lib/hive/missions): what it does now, claude's latest recap, your last
  * prompt, the agent's last reply, and what changed since you last looked at
  * its session page. The cards that need you come first, two in a row, left
  * to right, then down. A card shows one line of each fact; a pointer on it
@@ -12,7 +13,8 @@
  * the ages and the changed files. A click anywhere on the card opens its
  * terminal, or its session page when it does not run in agenthive tmux.
  * WHY the header's profile filter: the page shows the profile you work in;
- * with all profiles, each card names its profile.
+ * with all profiles, each card names its profile. A claude with no transcript
+ * yet shows in every profile: its profile is not known before its first prompt.
  * WHY the filter here and not in the request: the missions and the live
  * agents stay one poll each, so a switch shows at once. The agents are
  * matched by session id, so the feed of every profile is fine.
@@ -136,9 +138,10 @@ function newsText(row: MissionRow): string {
  * WHY the name is the link of the whole card: a link that holds the other
  * link (Session page) is not valid HTML; the name link covers the card instead.
  */
-function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
+function MissionCard({ row, nowMs, cardHref, sessionHref, collision, toolId, press }: {
   row: MissionRow
   nowMs: number
+  cardHref: string
   sessionHref: string
   collision: string
   toolId: string
@@ -164,7 +167,7 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
       <div className={cn('card mission-card', `is-${row.state}`)}>
         <div className="mission-head">
           <span className="mission-initials" aria-hidden="true">{agentInitials(missionName(mission))}</span>
-          <MissionPressName row={row} href={missionHref(row, sessionHref)} press={press} className="mission-name" />
+          <MissionPressName row={row} href={cardHref} press={press} className="mission-name" />
           <span className={cn('mission-state', needsYou && 'is-needs-you', isLate(row) && 'is-late')}>
             {press.resuming === key ? 'starting claude' : stateText(row)}
             {row.waitMs !== null && ` · ${sinceText(agent?.stateSince ?? null, nowMs)}`}
@@ -172,7 +175,7 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
           {collision && <span className="mission-collision">{collision}</span>}
           {resumeError && <span className="mission-resume-error" role="alert">Could not resume: {resumeError}</span>}
           <span className="mission-where">{where}</span>
-          <PinButton toolId={toolId} sessionId={mission.sessionId} name={missionName(mission)} pinned={Boolean(mission.pinnedAt)} />
+          {!row.liveOnly && <PinButton toolId={toolId} sessionId={mission.sessionId} name={missionName(mission)} pinned={Boolean(mission.pinnedAt)} />}
         </div>
         {dialog && agent && (
           <DialogAnswer
@@ -181,7 +184,7 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
             sessionId={agent.sessionId}
             dialog={dialog}
             className="mission-dialog"
-            link={<Link href={missionHref(row, sessionHref)} className="dialog-answer-link">Open terminal</Link>}
+            link={<Link href={cardHref} className="dialog-answer-link">Open terminal</Link>}
           />
         )}
         <dl className="mission-facts">
@@ -190,11 +193,13 @@ function MissionCard({ row, nowMs, sessionHref, collision, toolId, press }: {
           {mission.lastAnswer && <Fact label="Last reply" text={mission.lastAnswer.text} note={agoText(mission.lastAnswer.at, nowMs)} />}
           {changed.length > 0 && <Fact label="Files" text={filesText(changed.map((edit) => edit.path))} more />}
         </dl>
-        <div className="mission-foot">
-          <span className="mission-news">{newsText(row)}</span>
-          {mission.sessions > 1 && <span className="mission-sessions">{countText(mission.sessions, 'session', 'sessions')}</span>}
-          <Link href={sessionHref} className="mission-link">Session page</Link>
-        </div>
+        {!agent?.newAgentName && (
+          <div className="mission-foot">
+            {!row.liveOnly && <span className="mission-news">{newsText(row)}</span>}
+            {mission.sessions > 1 && <span className="mission-sessions">{countText(mission.sessions, 'session', 'sessions')}</span>}
+            <Link href={sessionHref} className="mission-link">Session page</Link>
+          </div>
+        )}
       </div>
     </li>
   )
@@ -240,12 +245,16 @@ export function MissionsPage() {
   const nowMs = Math.max(tickMs, generatedAt ? Date.parse(generatedAt) : 0)
 
   const profile = useProfileStore((s) => s.profile)
-  const allRows = missionRows(data?.missions ?? [], agents, seen, nowMs, muted)
-  const profileRows = profile ? allRows.filter((row) => row.mission.profile === profile) : allRows
+  // WHY no rows before the missions: each pane agent would show as a card with no facts.
+  const allRows = data ? missionRows(data.missions, agents, seen, nowMs, muted) : []
+  const profileRows = profile ? allRows.filter((row) => row.mission.profile === profile || row.agent?.newAgentName) : allRows
   const shelf = pinnedRows(profileRows)
   // A mission that only its pin lists is on the shelf only.
   const rows = profileRows.filter((row) => !row.mission.pinnedOnly)
   const sessionHrefOf = (row: MissionRow) => href(`/sessions/${encodeURIComponent(row.mission.sessionId)}`)
+  // A claude with no transcript yet has only its New agent page.
+  const hrefOf = (row: MissionRow) =>
+    row.agent?.newAgentName ? href(newPagePath('claude', row.agent.newAgentName)) : missionHref(row, sessionHrefOf(row))
   const collisions = sameFolderAgents(agents)
   const needYou = rows.filter((row) => needsYouState(row.state)).length
   const working = rows.filter((row) => row.state === 'working').length
@@ -257,9 +266,9 @@ export function MissionsPage() {
         <span className="missions-subline">{needYou} need you · {working} working · {countText(rows.length, 'mission', 'missions')}</span>
       </div>
       {shelf.length > 0 && (
-        <PinnedShelf rows={shelf} nowMs={nowMs} toolId={toolId} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} press={press} />
+        <PinnedShelf rows={shelf} nowMs={nowMs} toolId={toolId} hrefOf={hrefOf} press={press} />
       )}
-      {rows.length > 0 && <MissionTimeline rows={rows} nowMs={nowMs} hrefOf={(row) => missionHref(row, sessionHrefOf(row))} />}
+      {rows.length > 0 && <MissionTimeline rows={rows} nowMs={nowMs} hrefOf={hrefOf} />}
       {rows.length > 0 ? (
         <ul className="missions-list" aria-label="Missions">
           {rows.map((row) => {
@@ -269,6 +278,7 @@ export function MissionsPage() {
                 key={missionKey(row.mission)}
                 row={row}
                 nowMs={nowMs}
+                cardHref={hrefOf(row)}
                 sessionHref={sessionHrefOf(row)}
                 collision={others ? collisionText(others) : ''}
                 toolId={toolId}
@@ -282,7 +292,7 @@ export function MissionsPage() {
           <p className="missions-empty-title">
             {error ? 'The missions did not load.' : profile && allRows.length > 0 ? `No missions in the ${profile} profile.` : 'No missions.'}
           </p>
-          {!error && <p className="missions-empty-note">Name a session with /rename to make it a mission.</p>}
+          {!error && <p className="missions-empty-note">Start a claude in an agenthive pane, or name a session with /rename.</p>}
         </div>
       )}
     </div>

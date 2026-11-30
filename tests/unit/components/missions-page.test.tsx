@@ -106,20 +106,55 @@ describe('MissionsPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows an unnamed session while it needs you, with its title or its folder', () => {
+  it('shows an unnamed session while it needs you or runs in a pane, with its title or its folder', () => {
     missions.data = { missions: [
       mission('asks', { name: 'Feedback workflow', unnamed: true }),
       mission('quiet', { name: '', project: '/work/pest-control', unnamed: true }),
       mission('busy', { name: 'Busy', unnamed: true }),
+      mission('in-pane', { name: 'Opa-basic-auth', unnamed: true }),
     ] }
     feed.agents = [
       { sessionId: 'asks', name: '', project: '/work/app', state: 'waiting', waitingReason: 'question', stateSince: ago(2), jobs: [] },
       { sessionId: 'quiet', name: '', project: '/work/pest-control', state: 'waiting', waitingReason: 'permission', stateSince: ago(1), jobs: [] },
       { sessionId: 'busy', name: '', project: '/work/api', state: 'tool', stateSince: ago(1), jobs: [] },
+      { sessionId: 'in-pane', name: 'Opa-basic-auth', project: '/work/opa', state: 'tool', stateSince: ago(1), jobs: [],
+        pane: { id: '%1', createdAt: null } },
     ]
     render(<MissionsPage />)
     const cards = screen.getAllByRole('listitem')
-    expect(cards.map((card) => within(card).getAllByRole('link')[0].textContent)).toEqual(['Feedback workflow', 'pest-control'])
+    expect(cards.map((card) => within(card).getAllByRole('link')[0].textContent)).toEqual(['Feedback workflow', 'pest-control', 'Opa-basic-auth'])
+  })
+
+  it('shows a claude with no transcript yet in every profile: its folder as the name, no pin, no session page', () => {
+    useProfileStore.setState({ profile: 'personal' })
+    missions.data = { missions: [mission('build'), mission('org', { profile: 'default' })] }
+    feed.agents = [{ sessionId: 'fresh', name: '', project: '/work/pest-control', state: 'waiting', waitingReason: 'new_session',
+      stateSince: ago(1), updatedAt: null, jobs: [], pane: { id: '%1', createdAt: null }, newAgentName: 'claude-ab12' }]
+    render(<MissionsPage />)
+    const cards = within(screen.getByRole('list', { name: 'Missions' })).getAllByRole('listitem')
+    expect(cards.map((card) => card.querySelector('.mission-name')?.textContent)).toEqual(['build', 'pest-control'])
+    const fresh = within(cards[1])
+    expect(fresh.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/claude-code/agents/claude-ab12'])
+    expect(fresh.queryByRole('button')).toBeNull()
+    expect(cards[1].querySelector('.mission-foot')).toBeNull()
+  })
+
+  it('shows a pane session that its mission does not show as a card of its own, linked to its terminal and page', () => {
+    missions.data = { missions: [mission('newest', { name: 'build', sessions: 2 })] }
+    feed.agents = [{ sessionId: 'older', name: 'build', profile: 'personal', project: '/work/app', state: 'tool', stateSince: ago(1),
+      updatedAt: ago(1), jobs: [], pane: { id: '%1', createdAt: null } }]
+    render(<MissionsPage />)
+    const cards = within(screen.getByRole('list', { name: 'Missions' })).getAllByRole('listitem')
+    expect(cards.map((card) => card.querySelector('.mission-name')?.textContent)).toEqual(['build', 'build'])
+    expect(within(cards[1]).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/claude-code/sessions/older?terminal=1', '/claude-code/sessions/older'])
+  })
+
+  it('shows no card from the live feed before the missions are read', () => {
+    missions.loading = true
+    feed.agents = [{ sessionId: 'a', name: 'a', project: '/work/app', state: 'tool', stateSince: ago(1), jobs: [], pane: { id: '%1', createdAt: null } }]
+    render(<MissionsPage />)
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
   })
 
   it('warns on the cards of two live agents in the same folder', () => {
@@ -257,7 +292,7 @@ describe('MissionsPage', () => {
     missions.data = { missions: [] }
     render(<MissionsPage />)
     expect(screen.getByText('No missions.')).toBeTruthy()
-    expect(screen.getByText('Name a session with /rename to make it a mission.')).toBeTruthy()
+    expect(screen.getByText('Start a claude in an agenthive pane, or name a session with /rename.')).toBeTruthy()
     cleanup()
     missions.data = null
     missions.error = 'Failed to load the missions'

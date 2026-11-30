@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { agentLabel } from '@/components/hive/hive-model'
 import type { LiveAgent } from '@/types/hive'
 import type { Mission } from '@/types/missions'
 import { countText, isLate, MISSION_LATE_MS, missionKey, missionName, missionRows, missionState, needsYouState, pinnedRows, resumesOnPress, stateText } from './missions'
@@ -39,18 +40,53 @@ describe('missionState', () => {
 })
 
 describe('missionRows: unnamed sessions', () => {
-  it('keeps an unnamed session only while it needs you', () => {
+  it('keeps an unnamed session while it runs in a pane or needs you', () => {
     const rows = missionRows(
-      [mission('named'), mission('asks', { unnamed: true }), mission('works', { unnamed: true }), mission('gone', { unnamed: true })],
+      [
+        mission('named'), mission('asks', { unnamed: true }), mission('in-pane', { unnamed: true }),
+        mission('works', { unnamed: true }), mission('gone', { unnamed: true }),
+      ],
       [
         agent('named', { state: 'tool' }),
         agent('asks', { waitingReason: 'question' }),
+        agent('in-pane', { waitingReason: 'turn_done', pane: { id: '%1', createdAt: null } }),
         agent('works', { state: 'tool' }),
       ],
+      { 'in-pane': NOW },
+      NOW,
+    )
+    expect(rows.map((r) => [r.mission.sessionId, r.state])).toEqual([['asks', 'question'], ['named', 'working'], ['in-pane', 'idle']])
+  })
+})
+
+describe('missionRows: agents in a pane that no mission lists', () => {
+  const pane = (id: string) => ({ id, createdAt: null })
+
+  it('gives each one a row from the live feed, with the name the sidebar shows, after the missions', () => {
+    const agents = [
+      agent('new', { name: '', project: '/work/pest-control', waitingReason: 'new_session', pane: pane('%3'), newAgentName: 'claude-ab12' }),
+      agent('older', { name: 'Fix the build', profile: 'personal', branch: 'main', pane: pane('%2') }),
+      agent('listed', { pane: pane('%1') }),
+      agent('no-pane', { state: 'tool' }),
+    ]
+    const rows = missionRows([mission('listed')], agents, {}, NOW)
+    expect(rows.map((r) => [r.mission.sessionId, missionName(r.mission), r.liveOnly ?? false])).toEqual([
+      ['listed', 'listed', false], ['older', 'Fix the build', true], ['new', 'pest-control', true],
+    ])
+    expect(rows.slice(1).map((r) => missionName(r.mission))).toEqual([agents[1], agents[0]].map(agentLabel))
+    expect(rows[1].mission).toMatchObject({ profile: 'personal', project: '/work/app', branch: 'main', turnTimes: [], edits: [] })
+    expect(rows[2].mission.profile).toBe('')
+  })
+
+  it('puts it first when it needs you, and keys it apart from a mission with the same name', () => {
+    const rows = missionRows(
+      [mission('newest', { name: 'app' })],
+      [agent('older', { name: 'app', waitingReason: 'question', pane: pane('%2') })],
       {},
       NOW,
     )
-    expect(rows.map((r) => r.mission.sessionId)).toEqual(['asks', 'named'])
+    expect(rows.map((r) => r.mission.sessionId)).toEqual(['older', 'newest'])
+    expect(rows.map((r) => missionKey(r.mission))).toEqual(['older', 'personal\napp'])
   })
 })
 

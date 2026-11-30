@@ -57,7 +57,7 @@ export interface MissionTimeline {
 export interface Mission {
   /** The name you gave; Claude's title, or '', for an unnamed session */
   name: string
-  /** A live session you did not name with /rename: the page shows it only while it needs you */
+  /** A live session you did not name with /rename: the page shows it while it runs in a pane or needs you */
   unnamed?: true
   /** When you pinned it; absent when it is not pinned */
   pinnedAt?: string
