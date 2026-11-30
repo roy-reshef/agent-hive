@@ -11,7 +11,8 @@
  * WHY a phase starts at the agent's stateSince, not at the read: the
  * transcript tells when a turn ended, so a read 10 s later still logs the
  * right time. A permission prompt has no transcript record; the pane watch
- * sees it in 2 s and pokes the recorder.
+ * sees it in 2 s and pokes the recorder. The same is true when the prompt
+ * closes, so the work after it starts at the read (see phaseStart).
  * WHY 'gone' at a stop: the claude processes stop with the computer too, and
  * a phase left open would run until the next start.
  *
@@ -55,6 +56,31 @@ function later(a: string, b: string): string {
 }
 
 /**
+ * When a phase starts: the agent's stateSince, but not after the read, and
+ * not before the last row of its session.
+ *
+ * WHAT: a stateSince before the last row gives the time of that row when it
+ * is 'gone', and the time of the read when it is not.
+ * WHY 'gone' keeps its time: after a restart of ingest, the stateSince of an
+ * agent can be older than the 'gone' row of the stop. Its phase then goes on
+ * from the stop.
+ * WHY the read for other rows: when you allow a tool, the agent works again
+ * but the transcript gets no record, so its stateSince is the tool call, from
+ * before the prompt. The time of the prompt's own row made each such wait
+ * 0 s long. The read comes about 2 s after the dialog closes, because the
+ * pane watch pokes the recorder.
+ *
+ * @param since  - The agent's stateSince, if it has one
+ * @param before - The last phase row of the session, if any
+ * @param nowIso - The time of the read
+ */
+export function phaseStart(since: string | null, before: PhaseRow | undefined, nowIso: string): string {
+  const start = since && !Number.isNaN(Date.parse(since)) ? earlier(since, nowIso) : nowIso;
+  if (!before || Date.parse(start) >= Date.parse(before.at)) return start;
+  return before.phase === 'gone' ? before.at : later(nowIso, before.at);
+}
+
+/**
  * The phase rows to add after one read of the live agents.
  *
  * WHAT: a row for each agent with no last phase, another phase, or a new wait
@@ -63,8 +89,7 @@ function later(a: string, b: string): string {
  * WHY one phase for all work: the state goes from thinking to a tool and back
  * many times a turn, and the metrics need only work against waits.
  * WHY a row is never before the last row of its session, nor after now: the
- * rows of a session must follow in time, and after a restart the stateSince
- * of an agent can be older than the 'gone' row of the stop.
+ * rows of a session must follow in time (see phaseStart).
  *
  * @param last   - The last phase row of each session (readLastPhases, then the rows added since)
  * @param agents - The live agents now
@@ -80,8 +105,7 @@ export function phaseChanges(last: ReadonlyMap<string, PhaseRow>, agents: readon
     const since = agent.stateSince;
     const before = last.get(agent.sessionId);
     if (before && before.phase === phase && (phase === 'working' || before.since === since)) continue;
-    const start = since && !Number.isNaN(Date.parse(since)) ? earlier(since, nowIso) : nowIso;
-    rows.push({ sessionId: agent.sessionId, phase, at: before ? later(start, before.at) : start, since });
+    rows.push({ sessionId: agent.sessionId, phase, at: phaseStart(since, before, nowIso), since });
   }
   for (const [sessionId, before] of last) {
     if (before.phase !== 'gone' && !live.has(sessionId)) {

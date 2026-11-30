@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveAgent } from '../../types/hive.js';
 import type { PhaseRow } from '../db/metrics-log.js';
-import { phaseChanges, phaseOf, startPhaseRecorder } from './phase-recorder.js';
+import { phaseChanges, phaseOf, phaseStart, startPhaseRecorder } from './phase-recorder.js';
 
 const agent = (sessionId: string, state: LiveAgent['state'], waitingReason?: LiveAgent['waitingReason'], stateSince: string | null = null): LiveAgent => ({
   sessionId, project: '/work/app', name: sessionId, turns: 1, startedAt: null, updatedAt: null,
@@ -29,6 +29,22 @@ describe('phaseOf', () => {
   });
 });
 
+describe('phaseStart', () => {
+  it('is the stateSince when it is after the last row and not after the read', () => {
+    expect(phaseStart(T(3), row('a', 'working', T(1)), T(5))).toBe(T(3));
+    expect(phaseStart(T(9), undefined, T(5))).toBe(T(5));
+    expect(phaseStart(null, undefined, T(5))).toBe(T(5));
+  });
+
+  it('goes on from a gone row after a restart', () => {
+    expect(phaseStart(T(1), row('a', 'gone', T(4), null), T(5))).toBe(T(4));
+  });
+
+  it('is the read when the agent works again after a prompt: its stateSince is from before the prompt', () => {
+    expect(phaseStart(T(1), row('a', 'permission', T(2)), T(5))).toBe(T(5));
+  });
+});
+
 describe('phaseChanges', () => {
   it('starts a phase at the stateSince of a new agent', () => {
     expect(phaseChanges(new Map(), [agent('a', 'waiting', 'turn_done', T(1))], T(5))).toEqual([row('a', 'turn_done', T(1))]);
@@ -43,6 +59,11 @@ describe('phaseChanges', () => {
   it('adds a row for a new wait of the same kind: the next turn ended', () => {
     const last = new Map([['a', row('a', 'turn_done', T(1))]]);
     expect(phaseChanges(last, [agent('a', 'waiting', 'turn_done', T(3))], T(5))).toEqual([row('a', 'turn_done', T(3))]);
+  });
+
+  it('ends a permission wait when the read sees the agent work again, not at the wait start', () => {
+    const last = new Map([['a', row('a', 'permission', T(2))]]);
+    expect(phaseChanges(last, [agent('a', 'tool', undefined, T(1))], T(5))).toEqual([row('a', 'working', T(5), T(1))]);
   });
 
   it('closes the phase of an agent that left with a gone row at the read, once', () => {
