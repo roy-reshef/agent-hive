@@ -1,195 +1,345 @@
 # AgentHive
 
-AgentHive helps one user run many agents and tasks at the same time. It shows all of them in one place and gives you the tools to act on them, so you remember less, check less and switch less.
+**Run many Claude Code agents at the same time, and see in one place which one needs you.**
 
-Today it is a local dashboard for Claude Code sessions: live view, replay, cost and terminal control.
+AgentHive is a local dashboard for [Claude Code](https://docs.anthropic.com/en/docs/claude-code). It reads the session files that Claude Code writes, shows every live agent, and lets you answer, type and start agents from the browser. You remember less, check less and switch less.
 
-## How it works
+![The Missions page: a timeline of the last hours, and one card for each mission, with the question or permission prompt of each agent that waits](docs/images/missions.png)
 
-```text
-~/.claude*/projects/**/*.jsonl          Claude Code writes one file per session
-        |
-        v  file watcher + parser
-ingest (Hono, on 127.0.0.1) --> SQLite index (~/.agenthive/ingest.db)
-        ^
-        |  BFF routes (app/api/...)
-dashboard (Next.js, 127.0.0.1:3030) <--> browser
-        |
-        v  agenthive serve only
-tmux -L agenthive --> the claude sessions you started with `agenthive claude`
+<sub>The screenshots show made-up sessions.</sub>
+
+## Contents
+
+- [What it solves](#what-it-solves)
+- [Quick start](#quick-start)
+- [Features](#features)
+- [Install](#install)
+- [Manage](#manage)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Security and privacy](#security-and-privacy)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [License](#license)
+
+## What it solves
+
+| With many agents you | AgentHive |
+| --- | --- |
+| check each terminal to see who waits | marks every agent that needs you, on every page, in the tab title and as a desktop notification |
+| switch to a terminal to answer one prompt | shows the prompt with a button for each option, where you are |
+| forget what each agent was doing | shows its recap, your last prompt, its last reply and the files it changed since you last looked |
+| lose a claude when you close its terminal | keeps it running in tmux; you open it again in the browser or in a terminal |
+| do not know what it costs | shows tokens and estimated cost by hour, day, model and project |
+
+## Quick start
+
+You need Node.js 24, tmux and Claude Code. See [Prerequisites](#prerequisites) for the full list.
+
+```bash
+git clone https://github.com/roy-reshef/agent-hive.git
+cd agent-hive
+scripts/install.sh
+agenthive start ~/.claude      # the dashboard, in the background
+agenthive claude               # a claude that the dashboard can control
 ```
 
-- The index keeps the last 30 days of sessions (`INGEST_RETENTION_DAYS`).
-- New and changed session files show in the browser at once (server-sent events).
-- ingest logs when each live agent works or waits for you, and when you look at a session page, for the coming metrics page. A re-index keeps this log.
-- Cost is an estimate from a built-in price table (`ingest/pricing/model-pricing.ts`). Claude Code does not record cost in its session files.
+Open <http://127.0.0.1:3030>.
+
+Sessions that you start with plain `claude` show too, but the dashboard cannot type into them.
 
 ## Features
 
-### Pages
+### See what needs you
 
-| Page | What it shows |
+**Missions** is the home page. It has one card for each mission.
+
+- A mission is a session that you named with `/rename`, or any session that runs in agenthive tmux. Sessions with the same name in one profile are one mission.
+- The missions that need you come first: a question, a permission prompt, or a finished turn that you did not see. A wait of 5 minutes or more is marked.
+- Each card shows what the agent does now, its latest recap, your last prompt, its last reply, and the prompts and changed files since you last looked. Point at a card to see all the text.
+- The timeline (2, 8 or 24 hours) shows when you and each agent worked: your prompts, the agent's work, crons, `/loop` wake-ups and background jobs.
+- **Pin** a mission to keep it on a shelf at the top. AgentHive keeps a copy of its newest transcript, so one click resumes it after Claude Code deleted the original.
+- A mission leaves the page after 7 days with no activity, unless it is pinned or still runs.
+- After 15 minutes with no use of the app, it opens this page by itself.
+
+**The left nav** shows one icon for each claude in agenthive tmux, on every page.
+
+| Ring or badge | Meaning |
 | --- | --- |
-| Missions (home page) | One card for each mission: a session you named with `/rename`, and each session that runs in an agenthive pane, named or not, from the profile picked in the header (all profiles when none is picked). A session you did not name shows the name it has in the left nav: Claude's title, or its folder. Outside a pane it shows only while it needs you, or when you pinned it. Sessions with the same name in one profile are one mission; the card shows the newest, and an older one that runs in a pane has a card of its own with no facts. A claude with no prompt yet shows in every profile. Each card shows what it does now (a question, a permission prompt or a finished turn you did not see shows in red; a wait of 5 min or more in the warning color), claude's latest recap, your last prompt, the agent's last reply, and the prompts and files changed since you last looked at its session page. A card shows one line of each; with the pointer on it, it opens over the cards below with all the text, the times and the changed files. The missions that need you come first, two cards in a row, left to right, over the full page width. Above the cards, a timeline (2 h, 8 h or 24 h) has one lane for each mission with work in that time: a dot for your prompt, a diamond for a cron, a /loop wake-up or a background job's end notice, a bar for the agent's work after it, and a thin bar for each background job (bash, monitor, background agent). Hover a bar for its time and text. After 15 min with no use of the app (no key, click or pointer move), it opens this page by itself. A mission leaves the page after 7 days with no activity, unless it still runs in agenthive tmux. A click on a card or a lane opens its terminal, or its session page when it does not run in agenthive tmux. When the agent of a card shows a permission prompt or a question in agenthive tmux, the card holds that dialog: a button for each option, and a field for your own answer (the reason for "No", or "Type something."). AgentHive types it into the pane only while the pane still shows the same dialog. |
-| Hive | The live agents as voxel bees over a honeycomb, one color per profile. A bee holds the tool it uses, flies out of the hive to a flower for each MCP server on the meadow beside it, wears a crown for a loaded skill and shows a "!" when it needs you. A bee that waits is dimmed. Subagents fly out as small bees, the honey in each cell is the context fill, and the sky follows your 5-hour plan usage. |
-| Sessions | All sessions, with search, a period, recent or live sessions only, grouping by project and sorting by column. |
-| Session replay | Every turn of one session: tool calls (input and output), thinking blocks, subagent links, injected context, system events and the tokens of each turn. |
-| Profile colors | With 2 or more profiles, each profile has one color: the dot in the profile filter, the tile around its agent and shell icons in the left nav (the icons turn black on it), the top row of its session and shell pages, and its Hive bees. |
-| Settings | One section per topic. Notifications is the first. The settings stay in this browser and apply at once. |
+| Red ring | Needs you |
+| "?" | Asks a question or waits for an approval |
+| Spinning yellow ring | Works |
+| Orange ring | Background job, subagent or wake-up: work goes on without you |
+| Green ring | Idle |
+| Gray stop sign | You muted it |
+| Triangle | Another live agent works in the same folder, so they can overwrite each other's files |
 
-### On every page
+**Desktop notifications** tell you when an agent asks a question or waits for an approval, and, when you turn that on too, when it finishes its turn. They are off until you turn them on in Settings, and they work while a dashboard tab is open. You get none for the agent whose page you look at, or when you answer within the wait time (15 s by default). A click opens the agent.
 
-| Part | What it holds |
+**Notify** on a session page mutes one session: no notification, no red ring, no count.
+
+**Tab title**: the count of agents that need you, such as "(2) AgentHive".
+
+### Answer from anywhere
+
+- A permission prompt or a question shows on the Missions card and in the **Chat** tab of the bottom panel, with a button for each option and a field for your own text.
+- AgentHive types your answer only while the terminal still shows that same prompt.
+
+### Run and control agents
+
+- **New agent**: the "+" in the left nav starts a claude or a plain shell, in the profile and the folder that you pick.
+- **Live terminal**: a session page switches between Replay and Terminal. Terminal is the same process as your terminal tab, so you can continue in either one. Shift+Enter or Ctrl+J adds a line. Shift+drag selects text and Ctrl+Shift+C copies it.
+- **Continue**: Terminal on a session that does not run offers Resume, or Start new, in the session's own profile and folder.
+- **Shell**: a plain shell in the session's folder, next to the terminal or the replay.
+- **Notes**: a scratch pad for each session that saves as you type. Add selection copies the selected terminal text into it.
+- **End** stops a claude; **Close** stops a shell. Both ask first. They are also in the right-click menu of the left nav icons.
+- **Jobs** tab: the background jobs, crons and `/loop` wake-ups of the live agents, with the last and next run and a Cancel button. Cancel types a stop request into the agent, so it costs one model turn.
+
+### Watch the hive
+
+**Hive** shows the live agents as bees over a honeycomb, one color for each profile. A bee holds the tool that it uses, flies to a flower for each MCP server, wears a crown for a loaded skill, and shows "!" when it needs you. Small bees are subagents, the honey is the context fill, and the sky follows your 5-hour plan usage.
+
+![The Hive page: bees over a honeycomb, and flowers for the MCP servers](docs/images/hive.png)
+
+### Find and replay sessions
+
+- **Sessions** lists all sessions, with search by title, project or id, a live and period filter, grouping by project, and sorting by turns, tokens, cost or last update.
+- **Replay** shows every turn: prompts, replies, thinking, tool calls with input and output, subagents, injected context, system events and tokens. `j` and `k` move between turns. `/` searches prompts, replies and tool names.
+
+![The replay of one session, with its turns and tool calls](docs/images/replay.png)
+
+### Usage, cost and waiting time
+
+| Where | What it shows |
 | --- | --- |
-| Header | The plan usage, the indexing status while ingest syncs, the profile filter (with 2 or more profiles, a color dot on each profile) and a clock. |
-| Left nav | Missions, Hive and Sessions. The Missions item has a dot when an agent needs you. Below them, one icon for each claude in agenthive tmux, with its state as the ring: a click opens its terminal, a right-click opens the End session menu. Under those, one square icon for each shell from the "+": a click opens it, a right-click opens the Close shell menu. The "+" starts a new claude or a plain shell, in the folder and profile you pick. At the bottom: the bottom panel switch (while the panel is closed, a badge counts the agents that wait for your answer), Settings and Help. |
-| Bottom panel | Five tabs. Token usage: cost and token totals, and tokens per hour or day. Models & projects: the top models and projects by tokens or cost. Metrics: how long agents waited for you, for the profile and a period (Today, 7D, 30D). Turn done to seen is the median time from a finished turn to your first look at its session page; Waited for your answer is the median time from a question or a permission prompt to your answer; both name the late ones (5 min or more). Most not seen at once and Most agents live at once are the highest numbers at one moment of the period. With 7D and 30D, a click on a number shows its bar for each day. A wait counts on the day it starts; a restart of AgentHive does not split it, and the time AgentHive was off counts too. Days before the log started have no bar; a muted session counts like any other. Chat: the hive log, and while agents wait for your answer, "Waiting for you" cards at its left with each dialog (up to 3 side by side, more in rows below), to answer it from any page (as on a Missions card). Jobs: the background jobs, crons and `/loop` wake-ups of the live sessions, with when each cron and `/loop` last ran and runs next, each with Cancel. You can resize the panel. |
-| Tab title | The count of agents that need you, for example "(2) AgentHive". |
+| Header | 5-hour and weekly plan usage: the highest of the shown profiles. Point at it for each profile. |
+| Token usage tab | Tokens and estimated cost, by hour (Today) or by day (7D, 30D) |
+| Models & projects tab | The top models and projects, by tokens or cost |
+| Metrics tab | How long agents waited for you: the median time from a finished turn to your look, and from a question or prompt to your answer, with the late ones (5 minutes or more). Also the most finished turns not seen, and the most agents live, at one moment. Click a number to see it per day (7D, 30D). |
 
-### Desktop notifications
+Claude Code writes no cost in its session files. Cost is an estimate from a built-in price table (`ingest/pricing/model-pricing.ts`).
 
-- A browser notification shows when an agent asks a question or waits for your approval of a tool. You can also get one when an agent finishes its turn.
-- No notification shows for the agent whose page you look at, or when you answer within the wait time (15 s by default).
-- A click opens the agent's terminal.
-- They work only while a dashboard tab is open. They are off by default: turn them on in Settings, and the browser asks for permission.
-- The Notify switch of a session page (next to End) turns off every signal of that session: no notification, no red ring, no dot, no count. Its icon shows a gray stop sign. The switch is on by default and stays in this browser.
+### Several accounts
 
-### Live terminal
+Each Claude config dir is one **profile**. With two or more profiles, the header has a filter, and each profile has its own color everywhere. See [Profiles](#profiles).
 
-- The session page has a Replay | Terminal switch. Terminal shows the live terminal of a claude that you started with `agenthive claude`.
-- It is the same process as your terminal tab: you can type in either one and continue from the same point.
-- For a session without a terminal, a short reason shows next to Terminal. Click Terminal to continue it: Resume or Start new when the conversation can resume, else a new claude in its folder. Both use the session's own profile and folder.
-- The "+" in the left nav can also open a plain shell, apart from any session. It runs in agenthive tmux with the profile's `CLAUDE_CONFIG_DIR`, so a claude that you start in it uses that profile. It keeps running when you leave its page. Close on its page, Close shell on its icon, or `exit` in it ends it, and the programs that run in it. `agenthive attach term-<folder>-<hex>` opens it in a terminal tab.
-- With `pnpm dev`, terminal control is off and Terminal is grayed out.
+### Settings
+
+| Section | What it changes | Where it is kept |
+| --- | --- | --- |
+| Notifications | Which events notify you, the wait before a notification, sound, and how much detail shows | This browser |
+| Session cleanup | How many days Claude Code keeps transcripts, for each profile (`cleanupPeriodDays`) | The profile's `settings.json` |
 
 ## Install
 
-You install AgentHive from a clone of this repo.
+You install AgentHive from a clone of this repo. It is not on npm.
 
 ### Prerequisites
 
 | Tool | Why | Required | How to install |
 | --- | --- | --- | --- |
-| Node.js 24 (`.nvmrc`) | Builds and runs the app. The native modules load only in the Node major that built them. | Yes | `nvm install 24` |
-| corepack | Runs the pnpm version that `package.json` sets. | Yes | Comes with Node 24 |
+| Node.js 24 | Builds and runs the app. The native modules load only in the Node major that built them. | Yes | `nvm install 24` |
+| corepack | Runs the pinned pnpm version. | Yes | Comes with Node 24 |
 | tmux | `agenthive claude` and the live terminal. | Yes | Debian/Ubuntu: `sudo apt install tmux`; macOS: `brew install tmux` |
 | python3, make, g++ | Compile `node-pty`, which has no Linux prebuild. | Linux only | Debian/Ubuntu: `sudo apt install python3 make g++`; Fedora: `sudo dnf install python3 make gcc-c++` |
-| Claude Code (`claude`) | `agenthive claude` starts it. | No (warning) | Install Claude Code |
-| git | Clone, and `make update`. | No (warning) | Your package manager |
+| Claude Code | `agenthive claude` starts it. | Warning only | See the [Claude Code docs](https://docs.anthropic.com/en/docs/claude-code) |
+| git | Clone and update. | Warning only | Your package manager |
 
-The first install needs network access: corepack downloads pnpm, and pnpm downloads the packages.
+Platforms: Linux is supported. macOS is not tested. Windows is not supported.
 
-### Steps
+The install needs network access: packages, pnpm, and the Google fonts that the build embeds.
+
+### Install steps
 
 ```bash
-git clone https://github.com/roy-reshef/agent-hive.git
-cd agent-hive
-scripts/install.sh              # or: make install
-agenthive doctor                # check node, tmux, claude, the build, the link and the ports
+scripts/install.sh     # or: make install
+agenthive doctor       # check the install
 ```
 
 The installer:
 
-1. Checks the prerequisites and prints one line for each: `ok`, `FAIL` (required, missing) or `warn` (optional, missing), with how to install a missing item. On a `FAIL` it stops before the build.
-2. Finds Node 24: the `node` on PATH when it is Node 24, else the newest Node 24 under nvm.
-3. Installs the packages (`pnpm install --frozen-lockfile`) and builds ingest and the dashboard.
-4. Links `~/.local/bin/agenthive` to `scripts/agenthive-cli.sh`. When `~/.local/bin` is not on PATH, it prints the line to add to `~/.bashrc`.
+1. Checks the prerequisites and prints one line for each: `ok`, `FAIL` or `warn`, with how to install a missing one. On a `FAIL` it stops before the build.
+2. Finds Node 24: the `node` on PATH, else the newest Node 24 under nvm.
+3. Installs the packages and builds the dashboard.
+4. Links `~/.local/bin/agenthive` to the clone. When that folder is not on PATH, it prints the line to add.
 
-It changes only the clone and that one link. It does not need root, edit shell rc files or install system packages.
+It changes only the clone, the package caches and that one link. It needs no root, edits no shell files and installs no system packages.
 
-### Update and uninstall
-
-```bash
-git pull && scripts/install.sh  # update; or: make update (it also restarts a running dashboard)
-scripts/install.sh --uninstall  # remove the link; or: make uninstall (it also stops the dashboard)
-```
-
-Uninstall keeps the index (`~/.agenthive/ingest.db`) and the build. To remove all, also delete `~/.agenthive` and the clone.
-
-## Run
-
-[Install](#install) first. The dashboard runs on <http://127.0.0.1:3030>. Each Claude config dir is one profile, named from the dir (`~/.claude-personal` is `personal`, `~/.claude` is `default`).
+### Update
 
 ```bash
-agenthive serve ~/.claude-personal ~/.claude   # in the foreground; or: agenthive start ... (background)
-agenthive claude                               # claude in agenthive tmux, with the same args as claude
-alias claude-personal='CLAUDE_CONFIG_DIR=~/.claude-personal agenthive claude'
+make update            # git pull, build, and restart the dashboard when it runs
 ```
 
-- `agenthive claude` runs claude on its own tmux server (`tmux -L agenthive`). Your own tmux and `~/.tmux.conf` stay as they are. There is no prefix key, so every key goes to claude.
-- Close the terminal tab to leave: claude keeps running. `agenthive attach` lists the running ones; `agenthive attach <session-id>` brings one back.
-- In the browser terminal, Shift+Enter or Ctrl+J adds a line. Shift+drag selects text and Ctrl+Shift+C copies it; Ctrl+C stays the interrupt. Keys that the browser keeps (Ctrl+W, Ctrl+T, F11) do not reach claude.
-- Sessions that you started with plain `claude`, subagents and IDE sessions are read-only.
+### Uninstall
 
-| Command | What it does |
-| --- | --- |
-| `agenthive start <dir>...`, `stop`, `status`, `logs` | Run the dashboard in the background. Log: `~/.agenthive/serve.log`. |
-| `agenthive kill <session-id>`, `agenthive kill --all` | End one claude, or the agenthive tmux server. |
-| `agenthive doctor` | Check node, tmux, claude, the build, the link and the ports. |
+```bash
+make uninstall         # stop the dashboard and remove the link
+```
 
-### Make targets
+Your data in `~/.agenthive` and the clone stay. Delete them to remove everything. Your claude sessions in agenthive tmux keep running; `agenthive kill --all` ends them.
 
-`make` lists all targets. The Makefile only calls `scripts/` and pnpm, so each target has an `agenthive` command or a pnpm script with the same result.
+## Manage
+
+### The dashboard
+
+| Command | Make target | What it does |
+| --- | --- | --- |
+| `agenthive start <dir>...` | `make start` | Start in the background, with one profile for each Claude config dir |
+| `agenthive serve <dir>...` | `make serve` | Run in the foreground; Ctrl+C stops it |
+| `agenthive stop` | `make stop` | Stop it. Claude sessions keep running. |
+| | `make restart` | Stop, then start |
+| `agenthive status` | `make status` | Show if it runs |
+| `agenthive logs` | `make logs` | Follow the log (`~/.agenthive/serve.log`) |
+| `agenthive doctor` | `make doctor` | Check node, tmux, claude, the build, the link and the ports |
+
+The make targets start the profiles in `DIRS`: by default the ones of `~/.claude-personal` and `~/.claude` that exist. Another set: `make start DIRS="~/.claude ~/.claude-work"`.
+
+### Your claude sessions
+
+| Command | Make target | What it does |
+| --- | --- | --- |
+| `agenthive claude [args]` | | Run claude in agenthive tmux, with the same arguments as `claude` |
+| `agenthive attach` | `make sessions` | List the running sessions |
+| `agenthive attach <id>` | | Open one in this terminal, also a shell from the dashboard |
+| `agenthive kill <id>` | `make kill-session ID=<id>` | End one |
+| `agenthive kill --all` | `make kill-sessions CONFIRM=yes` | End all of them |
+
+- Claude runs on its own tmux server (`tmux -L agenthive`). Your own tmux and `~/.tmux.conf` stay as they are, and there is no prefix key.
+- Close the terminal tab to leave: claude keeps running.
+
+### Install and maintenance targets
 
 | Target | What it does |
 | --- | --- |
-| `make install`, `make update`, `make uninstall` | Install, update (`git pull` first, then restart a running dashboard) or remove the link. |
-| `make reinstall` | Stop the dashboard, install, and start it again: run it after a code change. |
-| `make start`, `make stop`, `make restart`, `make status`, `make logs` | The dashboard in the background. |
-| `make serve` | The dashboard in the foreground. |
-| `make sessions` | List the claude sessions in agenthive tmux. |
-| `make kill-session ID=<id>`, `make kill-sessions CONFIRM=yes` | End one claude, or all of them. |
-| `make doctor` | Check the install. |
-| `make check` | Lint, typecheck and all tests. |
-| `make db-reset CONFIRM=yes` | Delete the index. The next start indexes the last 30 days again. |
+| `make help` | List all targets |
+| `make install`, `make update`, `make uninstall` | See [Install](#install) |
+| `make reinstall` | Stop, install and start again, after a code change |
+| `make clean` | Stop, and remove the build. Run `make install` after it. |
+| `make db-reset CONFIRM=yes` | Stop, and delete the database. **Your notes, pins and metrics log go with it and do not come back**, and neither do the transcript copies of pinned missions. The next start indexes the session files again. |
 
-`DIRS` sets the profiles, for example `make start DIRS=~/.claude`. The default is `~/.claude-personal ~/.claude`. `restart`, `reinstall` and `update` also use `DIRS`, not the dirs of the last start.
+For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `make check`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Development
+### Your data
 
-Use pnpm through corepack, not npm or yarn. Node.js 24 is the pinned version (`.nvmrc`).
+| Path | What it holds | Comes back after you delete it |
+| --- | --- | --- |
+| `~/.agenthive/ingest.db` | The index of the session files | Yes, from the session files |
+| same file | Notes, pins and the metrics log | No |
+| `~/.agenthive/pinned/` | Transcript copies of pinned missions | No |
+| `~/.agenthive/serve.log` | The log of the background dashboard | Not needed |
+| The browser's localStorage | Notification settings, muted and seen sessions, panel sizes | No |
+
+A session with no activity in the kept period leaves the index, and its note goes with it. The period is the longest `cleanupPeriodDays` of your profiles, and at least 30 days (see `INGEST_RETENTION_DAYS`). Pinned missions stay.
+
+## Configuration
+
+### Profiles
+
+Give `agenthive start` one dir for each account. The profile name comes from the dir: `~/.claude-personal` is `personal`, and `~/.claude` is `default`.
 
 ```bash
-corepack pnpm install
-corepack pnpm dev                    # ingest on :8077 + Next.js on :3029, both on 127.0.0.1; open http://127.0.0.1:3029
-corepack pnpm typecheck              # frontend
-corepack pnpm typecheck:ingest       # ingest service
-corepack pnpm test:run               # vitest, one pass
-corepack pnpm lint
-bash scripts/test_agenthive_cli.sh   # agenthive command, hook and pane script tests
-bash scripts/test_install.sh         # installer tests
-bash scripts/test_makefile.sh        # Makefile tests
+agenthive start ~/.claude ~/.claude-work
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work agenthive claude'
 ```
 
-### Fixtures from real sessions
+### Environment variables
 
-`tests/fixtures/real-shape/claude/` holds short lines from real Claude Code session files, so that the parser tests use the real record shape. These files go into git, so remove all private data first.
+Set these for `agenthive serve` or `agenthive start`.
 
-Do not commit:
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `INGEST_RETENTION_DAYS` | `30` | The fewest days of activity that the index keeps |
+| `INGEST_DB_PATH` | `~/.agenthive/ingest.db` | The database file. The pinned copies go next to it. |
+| `AGENTHIVE_LOG_LEVEL` | `warn` | `silent`, `error`, `warn`, `info` or `debug` |
 
-- A full session file, also when you redact it.
-- Real prompts, messages or tool output.
-- Real paths, file names, branch names, keys, tokens or other secrets.
+The ports are fixed: 3030 for the dashboard and 8078 for its data service.
 
-Redact these fields:
+## How it works
 
-| Field | Value to use |
+```text
+<claude dir>/projects/**/*.jsonl        Claude Code writes one file per session
+        |
+        v  file watcher + parser
+ingest (Hono, 127.0.0.1:8078) --> SQLite (~/.agenthive/ingest.db)
+        ^
+        |  server routes (app/api/...)
+dashboard (Next.js, 127.0.0.1:3030) <--> browser
+        |
+        v
+tmux -L agenthive --> the claudes and shells that you started with AgentHive
+```
+
+- New and changed session files show in the browser at once (server-sent events).
+- `agenthive claude` adds one SessionStart hook for that run, with `--settings`. It tags the tmux pane with the session id, so the dashboard finds it. Your settings files do not change.
+- A permission prompt and a question are read from the screen of the tmux pane, because Claude Code does not write them to the session file until you answer.
+
+## Security and privacy
+
+AgentHive runs on your machine. There is no AgentHive server, account or analytics. Read these points before you use it.
+
+**What it sends**
+
+| Request | When | What goes out |
+| --- | --- | --- |
+| Plan usage | A dashboard tab is open, and the usage that Claude Code saved for a profile is older than 10 minutes. At most once every 5 minutes for each profile. | The profile's Claude OAuth access token, read from its `.credentials.json`, to `https://api.anthropic.com/api/oauth/usage`. The token is never refreshed, stored or logged. The endpoint is undocumented. |
+| Images in a replay | You open a session whose text has an image link | Your browser loads that image from its site |
+| Build | Install and update | Downloads of packages and fonts. Next.js also sends its own anonymous build telemetry, unless `NEXT_TELEMETRY_DISABLED=1` is set. |
+
+**What it can do**
+
+- It types into claude sessions and shells in agenthive tmux. Every claude that you start with `agenthive claude` is open to it.
+- It reads the session files, which hold your prompts, code and tool output, and copies their content into the database.
+- It changes one value in Claude Code's files: `cleanupPeriodDays`, when you save it in Settings.
+
+**What protects it**
+
+- Both services listen on 127.0.0.1 only.
+- A request that types into an agent must come from the dashboard's own page (Host, Origin and Sec-Fetch-Site headers), and the data service takes it only with a token that each start creates.
+- With `pnpm dev`, terminal control is off.
+
+**What does not protect it**
+
+- The checks stop other web pages. They do not stop other programs or other users on the same machine, who can reach the dashboard's port and send the same headers.
+- Do not run AgentHive on a shared machine, and do not put it behind a proxy or forward its port.
+
+## Limits
+
+- Claude Code is the only agent.
+- Prompts and questions are read from Claude Code's screen text. A Claude Code update can change that text; until AgentHive follows, a waiting agent can show as working.
+- Sessions from plain `claude`, subagents and IDE sessions are read-only.
+- Keys that the browser keeps (Ctrl+W, Ctrl+T, F11) do not reach claude in the browser terminal.
+- Cost is an estimate.
+
+## Troubleshooting
+
+Run `agenthive doctor` first, then look at `agenthive logs`.
+
+| Problem | What to do |
 | --- | --- |
-| `uuid`, `parentUuid` | A label such as `"rs-tool-use-01"`; keep the parent and child links correct |
-| `message.content` (text), `tool_use.input` values | `"[REDACTED]"` or a short made-up label |
-| `tool_result.content` | `"[REDACTED output]"` |
-| `cwd`, `gitBranch` | `/redacted/path`, `redacted-branch`, or remove them |
-| `session.id`, `tool_use_id` | Made-up ids such as `"rs-session-01"`, `"toolu_rs01"` |
-| `timestamp` | A made-up ISO time |
+| `agenthive: command not found` | Add `~/.local/bin` to PATH |
+| `not built yet`, or the saved Node is gone | Run `scripts/install.sh` again |
+| `not a directory` on start | One of the dirs has no `projects` folder. Start claude with it once, or leave it out. |
+| `two dirs give the same profile name` | Rename one of the dirs |
+| `port 3030 is in use by another program` | Stop that program |
+| `did not self-register` or `NODE_MODULE_VERSION` in the log | Another Node built the modules. Run `scripts/install.sh` again. |
+| A session has no Terminal | Start it with `agenthive claude`, or use Terminal to resume it |
+| No desktop notifications | Turn them on in Settings, allow them in the browser, and keep a dashboard tab open |
 
-Keep these fields with the correct type, because the parser needs them: `type`, `uuid`, `parentUuid`, `tool_use_id`, `timestamp`, `isCompactSummary` and `compact.truncatedUuids`.
+## Contributing
 
-To add a fixture: copy the fewest lines that show the behavior, redact them, save them as a new `.jsonl` file in that folder, and add a test in `tests/fixtures/parser-regression/real-shape.test.ts`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests and the rules for test data.
 
-## Privacy
+## License
 
-AgentHive runs only on your machine. No data leaves it.
+Copyright (C) 2026 Roy Reshef
 
-- The session files go into a local SQLite index.
-- The dashboard shows the recorded tool calls. It never runs them again.
-- The live terminal types into the claude sessions that you started with `agenthive claude`. Only the dashboard's own page can do that: ingest needs a token that `agenthive serve` makes at each start, and both services listen on 127.0.0.1 only.
+AgentHive is free and open source software under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). It comes with no warranty.
+
+- You may use it, also at work, and you may change and share it.
+- When you share it, keep the copyright and license notices and give the source code.
+- When you share a changed version, say that you changed it, and give its source under this same license.
+- When people use your changed version over a network, offer them its source too.
+
+This list is a summary. The LICENSE file is what counts.

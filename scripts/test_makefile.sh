@@ -45,6 +45,10 @@ for t in $targets; do
 done
 
 # --- what the targets call ---
+mkdir -p "$HOME/.claude"
+check "start: default DIRS skip a profile dir that does not exist" yes \
+  "$(yes_if grep -qx "scripts/agenthive-cli.sh start $HOME/.claude" <<<"$(mk -n start)")"
+mkdir -p "$HOME/.claude-personal"
 check "start: default DIRS are both profiles" yes \
   "$(yes_if grep -qx "scripts/agenthive-cli.sh start $HOME/.claude-personal $HOME/.claude" <<<"$(mk -n start)")"
 check "start: DIRS overrides the profiles" yes \
@@ -70,8 +74,9 @@ check "kill-sessions: no CONFIRM exits 2" 2 $?
 check "kill-sessions: no CONFIRM tells how" yes "$(yes_if grep -q 'CONFIRM=yes' <<<"$out")"
 mk kill-sessions CONFIRM=no >/dev/null
 check "kill-sessions: CONFIRM other than yes exits 2" 2 $?
-mk db-reset >/dev/null
+out="$(mk db-reset)"
 check "db-reset: no CONFIRM exits 2" 2 $?
+check "db-reset: no CONFIRM names the data that is lost" yes "$(yes_if grep -q 'notes, pins and metrics log' <<<"$out")"
 out="$(mk kill-session)"
 check "kill-session: no ID exits 2" 2 $?
 check "kill-session: no ID prints usage" yes "$(yes_if grep -q 'usage: make kill-session ID=' <<<"$out")"

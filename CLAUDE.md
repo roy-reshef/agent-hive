@@ -8,7 +8,7 @@ Check every feature and design choice against this goal: does it reduce what the
 
 ## Scope
 
-A local dashboard for Claude Code sessions (`~/.claude*/projects/**/*.jsonl`): live view, replay, cost and terminal control. Claude Code is the only provider. README.md describes the features and the `agenthive` and `make` commands.
+A local dashboard for Claude Code sessions (`~/.claude*/projects/**/*.jsonl`): live view, replay, cost and terminal control. Claude Code is the only provider. README.md is the public product page: the features and the `agenthive` and `make` commands. CONTRIBUTING.md holds the development setup and the rules for fixtures.
 
 ## Commands
 
@@ -74,6 +74,13 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 - The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
 - To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
 - Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
+
+### Documentation
+
+- README.md is the public product page. A change that adds, changes or removes a feature, page, setting, command, make target, env var, file AgentHive writes, network request or requirement updates README.md in the same commit.
+- Describe what the user gets, not the code.
+- Before you say a task is done, check README.md against the diff. `tests/unit/readme.test.ts` checks the names, not the text.
+- The pictures in `docs/images/` show made-up sessions. Never replace one with a picture of real sessions.
 
 ### Language
 

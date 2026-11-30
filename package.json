@@ -2,6 +2,7 @@
   "name": "agenthive",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev": "concurrently -k --names \"INGEST,NEXT\" --prefix-colors \"green,blue\" \"npm:dev:ingest\" \"npm:dev:next\"",

@@ -5,7 +5,8 @@
 # it, so `make <target>` and `agenthive <command>` behave the same.
 
 # Claude config dirs (one profile each) for start, restart and serve.
-DIRS ?= $(HOME)/.claude-personal $(HOME)/.claude
+# WHY wildcard: it keeps the dirs that exist. A missing dir stops agenthive start.
+DIRS ?= $(wildcard $(HOME)/.claude-personal $(HOME)/.claude)
 # Host-mode SQLite index: the default of bin/agenthive.js.
 DB := $(or $(INGEST_DB_PATH),$(HOME)/.agenthive/ingest.db)
 
@@ -117,8 +118,8 @@ clean: ## stop the dashboard and remove the build (.next, ingest/dist); then mak
 	rm -rf .next ingest/dist
 	@echo "run make install before make start"
 
-db-reset: ## stop the dashboard and delete the index DB (CONFIRM=yes)
-	@test "$(CONFIRM)" = yes || { echo "this deletes $(DB); run: make db-reset CONFIRM=yes" >&2; exit 2; }
+db-reset: ## stop the dashboard and delete the DB: index, notes, pins, metrics log (CONFIRM=yes)
+	@test "$(CONFIRM)" = yes || { echo "this deletes $(DB), also your notes, pins and metrics log, which do not come back; run: make db-reset CONFIRM=yes" >&2; exit 2; }
 	@$(AGENTHIVE) stop
 	rm -f "$(DB)" "$(DB)-wal" "$(DB)-shm"
-	@echo "deleted $(DB); the next start indexes the last 30 days again"
+	@echo "deleted $(DB), with your notes, pins and metrics log; the next start indexes the session files again"
