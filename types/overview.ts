@@ -146,4 +146,49 @@ export interface TopProjectsResponse {
 
 /** Overview time windows offered in the UI. The ingest API also accepts window=all for scripts. */
 export type TimeWindow = 'today' | '7d' | '30d'
+
+// ============================================================================
+// Attention metrics (GET /overview/metrics)
+// ============================================================================
+
+/** A wait for you at least this long is late (same as MISSION_LATE_MS in lib/hive/missions). */
+export const METRICS_LATE_MS = 5 * 60_000
+
+/** The waits of one kind in one period. */
+export interface WaitStats {
+  /** Waits with a known end */
+  count: number
+  /** Waits with no known end: open now, or ended with no look or answer */
+  unfinished: number
+  /** Median length in ms; null when there is no wait with a known end */
+  medianMs: number | null
+  longestMs: number | null
+  /** Waits of METRICS_LATE_MS or more */
+  late: number
+}
+
+/** What the agents waited for you in one period. */
+export interface AttentionMetrics {
+  /** A finished turn, until you first looked at its session page */
+  seen: WaitStats
+  /** A question or a permission prompt, until you answered */
+  answered: WaitStats
+  /** The most finished turns not seen yet, at one moment */
+  mostUnseen: number
+  /** The most agents live, at one moment */
+  mostLive: number
+}
+
+export interface AttentionMetricsDay extends AttentionMetrics {
+  /** Local day, YYYY-MM-DD */
+  date: string
+}
+
+export interface AttentionMetricsResponse {
+  /** When the log of the scope starts; null when it is empty */
+  since: string | null
+  totals: AttentionMetrics
+  /** One entry per local day of the window, oldest first */
+  days: AttentionMetricsDay[]
+}
 export type PricingStatus = 'priced' | 'partial' | 'unknown'

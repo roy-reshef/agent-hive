@@ -55,11 +55,12 @@ export function unreadNeeds(events: HiveEvent[], seenId: number): number {
 export const PANEL_OPEN_STORAGE_KEY = 'agenthive:hive-panel-open'
 export const PANEL_TAB_STORAGE_KEY = 'agenthive:hive-panel-tab'
 
-export type PanelTab = 'usage' | 'rankings' | 'chat' | 'jobs'
+export type PanelTab = 'usage' | 'rankings' | 'metrics' | 'chat' | 'jobs'
 
 const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: 'usage', label: 'Token usage' },
   { id: 'rankings', label: 'Models & projects' },
+  { id: 'metrics', label: 'Metrics' },
   { id: 'chat', label: 'Chat' },
   { id: 'jobs', label: 'Jobs' },
 ]
@@ -111,6 +112,8 @@ interface HivePanelProps {
   usage: ReactNode
   /** Content of the Models & projects tab */
   rankings: ReactNode
+  /** Content of the Metrics tab (none: the tab is not shown) */
+  metrics?: ReactNode
   /** Content of the Chat tab */
   chat: ReactNode
   /** Content of the Jobs tab (none: the provider has no jobs, and the tab is not shown) */
@@ -120,9 +123,10 @@ interface HivePanelProps {
 }
 
 /**
- * The bottom panel of every page: a drag handle on its top edge and four
- * tabs, Token usage (left, open first), Models & projects, Chat (the hive
- * log), and Jobs (background jobs, crons and /loop wake-ups of the live sessions).
+ * The bottom panel of every page: a drag handle on its top edge and five
+ * tabs, Token usage (left, open first), Models & projects, Metrics (how long
+ * agents waited for you), Chat (the hive log), and Jobs (background jobs,
+ * crons and /loop wake-ups of the live sessions).
  *
  * WHAT the handle does: drag it, or focus it and press the up and down
  * arrows, to change the height. The Chat tab shows how many "needs you"
@@ -136,13 +140,13 @@ interface HivePanelProps {
  * and the chat scroll position. A tab that is not on screen gets
  * ViewActiveContext false, so its data hooks stop fetching until it shows.
  */
-export function HivePanel({ open, containerRef, events, usage, rankings, chat, jobs, jobCount = 0 }: HivePanelProps) {
+export function HivePanel({ open, containerRef, events, usage, rankings, metrics, chat, jobs, jobCount = 0 }: HivePanelProps) {
   const [height, onResize] = usePanelHeight()
   const [savedTab, setTab] = usePanelTab()
   const [seenId, setSeenId] = useState(0)
   const drag = useRef<{ startY: number; startHeight: number } | null>(null)
   const lastId = events[events.length - 1]?.id ?? 0
-  const content: Record<PanelTab, ReactNode> = { usage, rankings, chat, jobs }
+  const content: Record<PanelTab, ReactNode> = { usage, rankings, metrics, chat, jobs }
   // A tab with no content (Jobs, when the provider has none) is not shown.
   const tabs = TABS.filter(({ id }) => content[id] !== undefined)
   const tab = tabs.some(({ id }) => id === savedTab) ? savedTab : 'usage'

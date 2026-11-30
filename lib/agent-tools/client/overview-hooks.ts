@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useProfileStore } from '@/stores/profile-store'
 import type {
+  AttentionMetricsResponse,
   OverviewAggregates,
   DailyTokensResponse,
   HourlyTokensResponse,
@@ -381,6 +382,27 @@ export function useDailyTokens(toolId: AgentToolId, window: TimeWindow = '30d') 
   )
 
   return { dailyTokens: data.days, loading, error }
+}
+
+/**
+ * Hook: the attention metrics of the Metrics tab (GET /overview/metrics),
+ * for the profile and the period.
+ *
+ * @param toolId - Current tool from AgentToolProvider
+ * @param window - Time window (today, 7d, 30d)
+ * @returns { metrics, loading, error }
+ */
+export function useAttentionMetrics(toolId: AgentToolId, window: TimeWindow) {
+  const profile = useProfileStore((s) => s.profile)
+  const { data, loading, error } = useCachedToolApi<AttentionMetricsResponse | null>(
+    toolId,
+    '/overview/metrics',
+    withProfile({ window }, profile),
+    null,
+    'Failed to load the metrics',
+  )
+
+  return { metrics: data, loading, error }
 }
 
 /**

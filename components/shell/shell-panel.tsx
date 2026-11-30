@@ -8,6 +8,7 @@ import { useHiveFeed } from '@/components/hive/hive-feed'
 import { ChatTab, waitingAgents } from '@/components/hive/chat-tab'
 import { HivePanel, usePanelOpen } from '@/components/hive/hive-panel'
 import { jobRows, JobsTab } from '@/components/hive/jobs-tab'
+import { MetricsTab } from '@/components/hive/metrics-tab'
 import { Rankings } from '@/components/hive/rankings'
 import { TokenUsage } from '@/components/hive/token-usage'
 import { useMutedSessions } from '@/lib/hive/muted-sessions'
@@ -30,8 +31,8 @@ export function chatLineHref(pathname: string, hivePath: string, sessionPath: st
 
 /**
  * The bottom panel of the shell, on every page: Token usage, Models &
- * projects, Chat (the hive log from the shared hive feed, and the dialogs
- * that wait for your answer), and Jobs.
+ * projects, Metrics, Chat (the hive log from the shared hive feed, and the
+ * dialogs that wait for your answer), and Jobs.
  *
  * @param containerRef - The column of the page and the panel, for the height limit
  */
@@ -58,6 +59,7 @@ export function ShellPanel({ containerRef }: { containerRef: RefObject<HTMLDivEl
       events={events}
       usage={<TokenUsage toolId={toolId} />}
       rankings={<Rankings toolId={toolId} />}
+      metrics={<MetricsTab toolId={toolId} />}
       chat={<ChatTab events={events} onSelect={onSelect} />}
       jobs={definition.ui.features.jobs ? <JobsTab /> : undefined}
       jobCount={jobCount}

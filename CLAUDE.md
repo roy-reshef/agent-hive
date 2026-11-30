@@ -41,7 +41,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `lib/agent-tools/` | The tool registry (UI definition) and `createSourceAdapter()` for the BFF routes. |
 | `lib/hive/`, `lib/notifications/`, `lib/settings/` | The attention rule (which agent needs you), desktop notifications, the settings sections. |
 | `ingest/sync/`, `ingest/turns/` | Discovery, skip cache and incremental cursors; turn assembly. |
-| `ingest/metrics/` | The phase recorder: when each live agent works or waits, for the metrics. |
+| `ingest/metrics/` | The phase recorder: when each live agent works or waits, and the numbers of the Metrics tab from that log. |
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |

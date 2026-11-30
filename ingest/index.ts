@@ -18,6 +18,7 @@ import { liveAgentsRoutes, readLiveAgents, signalsOfSession } from './api/live-a
 import { missionsRoutes } from './api/missions.js';
 import { turnsRoutes } from './api/turns.js';
 import { overviewRoutes } from './api/overview.js';
+import { metricsRoutes } from './api/metrics.js';
 import { notesRoutes } from './api/notes.js';
 import { seenRoutes } from './api/seen.js';
 import { insertPhases, readLastPhases } from './db/metrics-log.js';
@@ -137,6 +138,7 @@ app.route('/', liveAgentsRoutes);
 app.route('/', missionsRoutes);
 app.route('/', turnsRoutes);
 app.route('/', overviewRoutes);
+app.route('/', metricsRoutes);
 app.route('/', notesRoutes);
 app.route('/', seenRoutes);
 app.route('/', createPinsRoutes(defaultPinsDeps()));

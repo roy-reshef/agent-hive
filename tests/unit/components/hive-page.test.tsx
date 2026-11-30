@@ -36,6 +36,7 @@ vi.mock('@/lib/agent-tools/client-hooks', () => ({
   useDailyTokens: () => ({ dailyTokens: [], loading: false, error: null }),
   useOverviewAggregates: () => ({ aggregates: null, loading: true }),
   useTopModels: () => ({ models: [], loading: false, error: null }),
+  useAttentionMetrics: () => ({ metrics: null, loading: false, error: null }),
   useTopProjects: () => ({ projects: [], loading: false, error: null }),
 }))
 

@@ -52,6 +52,7 @@ describe('parsePanelTab', () => {
   it('accepts the tab ids and nothing else', () => {
     expect(parsePanelTab('usage')).toBe('usage')
     expect(parsePanelTab('rankings')).toBe('rankings')
+    expect(parsePanelTab('metrics')).toBe('metrics')
     expect(parsePanelTab('chat')).toBe('chat')
     expect(parsePanelTab('jobs')).toBe('jobs')
     expect(parsePanelTab('log')).toBeNull()
@@ -108,6 +109,21 @@ describe('HivePanel', () => {
     render(<NoJobs />)
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Chat'])
     expect(screen.getByRole('tabpanel').textContent).toBe('usage chart')
+  })
+
+  it('shows the Metrics tab after Models & projects when it has content', () => {
+    function WithMetrics() {
+      const columnRef = useRef<HTMLDivElement>(null)
+      return (
+        <div ref={columnRef}>
+          <HivePanel open containerRef={columnRef} events={[]} usage={<p>usage chart</p>} rankings={<p>top lists</p>} metrics={<p>metric rows</p>} chat={<p>chat lines</p>} />
+        </div>
+      )
+    }
+    render(<WithMetrics />)
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Metrics', 'Chat'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Metrics' }))
+    expect(screen.getByRole('tabpanel').textContent).toBe('metric rows')
   })
 
   it('marks only the selected tab of an open panel as active, so hidden tabs stop fetching', () => {

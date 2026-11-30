@@ -64,6 +64,53 @@ export function insertPhases(db: Database.Database, rows: readonly PhaseRow[]): 
   })();
 }
 
+/** A condition on the sessions table, alias s. */
+export interface LogScope {
+  sql: string;
+  params: readonly string[];
+}
+
+/**
+ * Every phase row of the sessions in a scope, in time order for each session.
+ *
+ * WHY every row, not only those of the window: an agent can be live for days
+ * with no new row, and the log is small (about 40 rows a day).
+ * WHY the sessions table: only it knows the profile, and a session it no
+ * longer holds (deleted by retention) has no row a metric can place.
+ *
+ * @param db    - Open DB
+ * @param scope - The sessions to read
+ */
+export function readPhases(db: Database.Database, scope: LogScope): PhaseRow[] {
+  return db.prepare(`
+    SELECT p.session_id AS sessionId, p.phase, p.at, p.since
+    FROM agent_phases p JOIN sessions s ON s.id = p.session_id
+    WHERE ${scope.sql} ORDER BY p.session_id, p.id
+  `).all(...scope.params) as PhaseRow[];
+}
+
+/**
+ * Your looks at the session pages of a scope.
+ *
+ * @param db    - Open DB
+ * @param scope - The sessions to read
+ * @returns Session id -> its looks in ms, oldest first
+ */
+export function readLooks(db: Database.Database, scope: LogScope): Map<string, number[]> {
+  const rows = db.prepare(`
+    SELECT v.session_id AS sessionId, v.at
+    FROM session_seen v JOIN sessions s ON s.id = v.session_id
+    WHERE ${scope.sql} ORDER BY v.session_id, v.at
+  `).all(...scope.params) as Array<{ sessionId: string; at: string }>;
+  const looks = new Map<string, number[]>();
+  for (const row of rows) {
+    const list = looks.get(row.sessionId);
+    if (list) list.push(Date.parse(row.at));
+    else looks.set(row.sessionId, [Date.parse(row.at)]);
+  }
+  return looks;
+}
+
 /**
  * Add one look at a session page.
  *

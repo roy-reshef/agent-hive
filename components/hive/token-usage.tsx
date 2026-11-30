@@ -80,15 +80,23 @@ export interface TokenChartPoint {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /**
- * Daily rows as chart points; the tooltip shows the date as YYYY/MM/DD, the
- * axis the day number. Read from the YYYY-MM-DD string, not a Date, so the
+ * The axis label of a day, from the YYYY-MM-DD string. Not a Date, so the
  * time zone cannot shift the day.
+ *
+ * @param date - The day, YYYY-MM-DD
+ */
+export function dayTick(date: string): { tick: string; month: string } {
+  return { tick: String(Number(date.slice(8, 10))), month: MONTHS[Number(date.slice(5, 7)) - 1] }
+}
+
+/**
+ * Daily rows as chart points; the tooltip shows the date as YYYY/MM/DD, the
+ * axis the day number.
  */
 export function dailyChartPoints(days: DailyTokenUsage[]): TokenChartPoint[] {
   return days.map((day) => ({
     label: day.date.replace(/-/g, '/'),
-    tick: String(Number(day.date.slice(8, 10))),
-    month: MONTHS[Number(day.date.slice(5, 7)) - 1],
+    ...dayTick(day.date),
     totalTokens: day.totalTokens,
     inputTokens: day.inputTokens,
     outputTokens: day.outputTokens,
@@ -125,7 +133,7 @@ const TICK_STEPS = [1, 2, 3, 4, 5, 6, 7, 10, 14]
  * @param maxTicks - Most labels to show
  * @returns The point index and text of each label, left to right
  */
-export function axisTicks(points: TokenChartPoint[], maxTicks = MAX_X_TICKS): Array<{ index: number; label: string }> {
+export function axisTicks(points: ReadonlyArray<Pick<TokenChartPoint, 'tick' | 'month'>>, maxTicks = MAX_X_TICKS): Array<{ index: number; label: string }> {
   const count = points.length
   if (count === 0) return []
   const step = TICK_STEPS.find((s) => Math.ceil(count / s) <= maxTicks) ?? Math.ceil(count / maxTicks)

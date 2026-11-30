@@ -16,6 +16,7 @@ import {
   USAGE_PERIOD_STORAGE_KEY,
   TokenUsageView,
   axisTicks,
+  dayTick,
   dailyChartPoints,
   hourlyChartPoints,
   tokenChartNote,
@@ -67,6 +68,13 @@ describe('token chart points', () => {
   it('writes the peak and the range in the head note', () => {
     expect(tokenChartNote(hourlyChartPoints([hour(0, 1000), hour(1, 2_500_000)]), '00:00', '01:00'))
       .toBe('Peak 2.50M · 00:00 to 01:00')
+  })
+})
+
+describe('dayTick', () => {
+  it('reads the day number and the month from the date text, so the time zone cannot shift it', () => {
+    expect(dayTick('2026-11-01')).toEqual({ tick: '1', month: 'Nov' })
+    expect(dayTick('2026-12-31')).toEqual({ tick: '31', month: 'Dec' })
   })
 })
 

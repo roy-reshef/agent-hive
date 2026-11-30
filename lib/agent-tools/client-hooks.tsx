@@ -30,6 +30,7 @@ export {
   usePlanUsage,
   useHourlyTokens,
   useDailyTokens,
+  useAttentionMetrics,
   useTopModels,
   useTopProjects,
 } from './client/overview-hooks'
