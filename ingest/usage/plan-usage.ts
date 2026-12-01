@@ -4,11 +4,14 @@
  *
  * WHY two sources: Claude Code saves its last reading in the profile's
  * .claude.json (`cachedUsageUtilization`). Reading it needs no login token, but
- * it can be old. When it is older than LIVE_AFTER_MS, this module asks
- * Anthropic's usage endpoint with the profile's OAuth access token, the same
- * request Claude Code makes.
+ * it can be old. Live refresh is off by default. When the caller turns it on
+ * (deps.live, from the Plan usage setting's ?live=1) and the saved reading is
+ * older than LIVE_AFTER_MS, this module asks Anthropic's usage endpoint with
+ * the profile's OAuth access token, the same request Claude Code makes.
  *
  * Safety rules:
+ * - A live reading is off by default; it happens only when the caller passes
+ *   deps.live (the Plan usage setting turns it on and sends ?live=1).
  * - The token is only read and sent to api.anthropic.com. It is never
  *   refreshed, written, logged or returned to callers.
  * - A live answer (or failure) is reused for LIVE_MIN_INTERVAL_MS, so a busy
@@ -206,21 +209,25 @@ async function fetchLive(configDir: string, now: number, fetchImpl: typeof fetch
  *
  * @param name - Profile name
  * @param root - Profile sessions root (its config dir is the parent)
- * @param deps - now, fetch and home, injectable for tests
+ * @param deps - now, fetch, home and live (opt-in live refresh), injectable for tests
  */
 export async function getProfilePlanUsage(
   name: string,
   root: string,
-  deps: { now?: number; fetchImpl?: typeof fetch; home?: string } = {},
+  deps: { now?: number; fetchImpl?: typeof fetch; home?: string; live?: boolean } = {},
 ): Promise<ProfilePlanUsage> {
   const now = deps.now ?? Date.now();
+  // WHY opt-in: a live reading sends the profile's Claude login token to
+  // Anthropic. Off unless the caller set deps.live (the ?live=1 the Plan
+  // usage setting sends).
+  const allowLive = deps.live ?? false;
   const configDir = configDirOfRoot(root);
   const saved = await readSavedUsage(configDir, deps.home);
   const savedResult = (error?: string): ProfilePlanUsage => saved
     ? { name, source: 'saved', fetchedAt: new Date(saved.fetchedAtMs).toISOString(), usage: saved.usage, ...(error && { error }) }
     : { name, source: 'none', fetchedAt: null, usage: null, ...(error && { error }) };
 
-  if (saved && now - saved.fetchedAtMs < LIVE_AFTER_MS) return savedResult();
+  if (!allowLive || (saved && now - saved.fetchedAtMs < LIVE_AFTER_MS)) return savedResult();
 
   let live = liveCache.get(configDir);
   const nextTry = live ? ('retryAt' in live && live.retryAt ? live.retryAt : live.at + LIVE_MIN_INTERVAL_MS) : 0;

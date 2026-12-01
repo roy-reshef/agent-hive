@@ -31,6 +31,7 @@ import {
 import { SESSION_REFRESH_EVENT } from './live-updates'
 import { usePolledToolApi, type PollOptions } from './polling'
 import { useViewActive } from './view-active'
+import { useLiveUsage } from '@/lib/settings/usage'
 
 /**
  * Shortest time between two refetches of one overview hook on refresh events.
@@ -332,7 +333,11 @@ const PLAN_USAGE_POLL: PollOptions<PlanUsageResponse> = {
 
 export function usePlanUsage(toolId: AgentToolId) {
   const profile = useProfileStore((s) => s.profile)
-  const { data, loading, error } = usePolledToolApi(toolId, '/plan-usage', withProfile({}, profile), PLAN_USAGE_POLL)
+  const [liveRefresh] = useLiveUsage()
+  // Off by default: `live` is sent only when you turn on the Plan usage setting,
+  // because a live reading makes ingest use this profile's Claude login token.
+  const query = withProfile(liveRefresh ? { live: '1' } : {}, profile)
+  const { data, loading, error } = usePolledToolApi(toolId, '/plan-usage', query, PLAN_USAGE_POLL)
   return { profiles: (data ?? EMPTY_PLAN_USAGE).profiles, loading, error }
 }
 

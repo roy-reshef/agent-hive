@@ -16,10 +16,12 @@ import { SETTINGS_SECTIONS, type SettingsSectionId } from '@/lib/settings/sectio
 import { cn } from '@/lib/utils'
 import { NotificationSettings } from './notification-settings'
 import { SessionCleanupSettings } from './cleanup-settings'
+import { PlanUsageSettings } from './usage-settings'
 
 /** The view of each section. */
 const SECTION_VIEWS: Record<SettingsSectionId, ComponentType> = {
   notifications: NotificationSettings,
+  usage: PlanUsageSettings,
   cleanup: SessionCleanupSettings,
 }
 

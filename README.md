@@ -129,6 +129,7 @@ Each Claude config dir is one **profile**. With two or more profiles, the header
 | Section | What it changes | Where it is kept |
 | --- | --- | --- |
 | Notifications | Which events notify you, the wait before a notification, sound, and how much detail shows | This browser |
+| Plan usage | Turn on Live usage refresh (off by default) to show live plan usage instead of the reading Claude Code last saved | This browser |
 | Session cleanup | How many days Claude Code keeps transcripts, for each profile (`cleanupPeriodDays`) | The profile's `settings.json` |
 
 ## Install
@@ -283,7 +284,7 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 
 | Request | When | What goes out |
 | --- | --- | --- |
-| Plan usage | A dashboard tab is open, and the usage that Claude Code saved for a profile is older than 10 minutes. At most once every 5 minutes for each profile. | The profile's Claude OAuth access token, read from its `.credentials.json`, to `https://api.anthropic.com/api/oauth/usage`. The token is never refreshed, stored or logged. The endpoint is undocumented. |
+| Plan usage | Only when you turn on Live usage refresh in Settings (off by default). Then at most once every 5 minutes for each profile. | The profile's Claude OAuth access token, read from its `.credentials.json`, to `https://api.anthropic.com/api/oauth/usage`. The token is never refreshed, stored or logged. The endpoint is undocumented. |
 | Images in a replay | You open a session whose text has an image link | Your browser loads that image from its site |
 | Build | Install and update | Downloads of packages and fonts. Next.js also sends its own anonymous build telemetry, unless `NEXT_TELEMETRY_DISABLED=1` is set. |
 

@@ -51,8 +51,8 @@ interface SettingRowProps {
   children: (ids: { labelId: string; noteId: string }) => ReactNode
 }
 
-/** One setting: label and note on the left, the control on the right. */
-function SettingRow({ label, note, children }: SettingRowProps) {
+/** One setting: label and note on the left, the control on the right. Exported: the Plan usage section reuses it. */
+export function SettingRow({ label, note, children }: SettingRowProps) {
   const id = useId()
   const ids = { labelId: `${id}-label`, noteId: `${id}-note` }
   return (
@@ -74,8 +74,8 @@ interface SettingSwitchProps {
   onChange: (next: boolean) => void
 }
 
-/** A setting with an on/off switch. */
-function SettingSwitch({ label, note, checked, disabled, onChange }: SettingSwitchProps) {
+/** A setting with an on/off switch. Exported: the Plan usage section reuses it. */
+export function SettingSwitch({ label, note, checked, disabled, onChange }: SettingSwitchProps) {
   return (
     <SettingRow label={label} note={note}>
       {({ labelId, noteId }) => (

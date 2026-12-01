@@ -98,7 +98,7 @@ describe('getProfilePlanUsage', () => {
     save(NOW - LIVE_AFTER_MS - 1);
     login(NOW + 3_600_000);
     const fetchImpl = okFetch({ ...PAYLOAD, five_hour: { utilization: 42, resets_at: null } });
-    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    const result = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl, home: dir });
     expect(result).toMatchObject({ source: 'live', usage: { fiveHour: { percent: 42 } } });
     const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe(USAGE_URL);
@@ -107,17 +107,17 @@ describe('getProfilePlanUsage', () => {
 
   it('never returns the token', async () => {
     login(NOW + 3_600_000);
-    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl: okFetch(PAYLOAD), home: dir });
+    const result = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl: okFetch(PAYLOAD), home: dir });
     expect(JSON.stringify(result)).not.toContain('secret-token');
   });
 
   it('calls out at most once every 5 minutes per profile', async () => {
     login(NOW + 3_600_000);
     const fetchImpl = okFetch(PAYLOAD);
-    await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
-    await getProfilePlanUsage('p', root, { now: NOW + LIVE_MIN_INTERVAL_MS - 1, fetchImpl, home: dir });
+    await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl, home: dir });
+    await getProfilePlanUsage('p', root, { live: true, now: NOW + LIVE_MIN_INTERVAL_MS - 1, fetchImpl, home: dir });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    await getProfilePlanUsage('p', root, { now: NOW + LIVE_MIN_INTERVAL_MS, fetchImpl, home: dir });
+    await getProfilePlanUsage('p', root, { live: true, now: NOW + LIVE_MIN_INTERVAL_MS, fetchImpl, home: dir });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
@@ -125,7 +125,7 @@ describe('getProfilePlanUsage', () => {
     save(NOW - LIVE_AFTER_MS - 1);
     login(NOW - 1);
     const fetchImpl = okFetch(PAYLOAD);
-    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    const result = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl, home: dir });
     expect(result).toMatchObject({ source: 'saved', error: expect.stringContaining('Login expired') });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -134,7 +134,7 @@ describe('getProfilePlanUsage', () => {
     save(NOW - LIVE_AFTER_MS - 1);
     login(NOW + 3_600_000);
     const fetchImpl = vi.fn(async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
-    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    const result = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl, home: dir });
     expect(result).toMatchObject({ source: 'saved', error: 'Live usage request failed (HTTP 401).' });
   });
 
@@ -142,12 +142,12 @@ describe('getProfilePlanUsage', () => {
     save(NOW - LIVE_AFTER_MS - 1);
     login(NOW + 3_600_000);
     const fetchImpl = vi.fn(async () => new Response('{}', { status: 429, headers: { 'retry-after': '1800' } })) as unknown as typeof fetch;
-    const first = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    const first = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl, home: dir });
     expect(first).toMatchObject({ source: 'saved', error: expect.stringContaining('HTTP 429') });
     expect(first.error).toContain('30 min');
-    await getProfilePlanUsage('p', root, { now: NOW + RATE_LIMIT_BACKOFF_MS, fetchImpl, home: dir });
+    await getProfilePlanUsage('p', root, { live: true, now: NOW + RATE_LIMIT_BACKOFF_MS, fetchImpl, home: dir });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    await getProfilePlanUsage('p', root, { now: NOW + 1_800_000, fetchImpl, home: dir });
+    await getProfilePlanUsage('p', root, { live: true, now: NOW + 1_800_000, fetchImpl, home: dir });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
@@ -158,7 +158,45 @@ describe('getProfilePlanUsage', () => {
   });
 
   it('reports none when there is neither a saved reading nor a login', async () => {
-    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl: okFetch(PAYLOAD), home: dir });
+    const result = await getProfilePlanUsage('p', root, { live: true, now: NOW, fetchImpl: okFetch(PAYLOAD), home: dir });
     expect(result).toMatchObject({ source: 'none', usage: null, error: 'No Claude login found for this profile.' });
+  });
+});
+
+describe('getProfilePlanUsage live opt-in', () => {
+  let dir: string;
+  let root: string;
+
+  beforeEach(() => {
+    clearPlanUsageCache();
+    dir = mkdtempSync(join(tmpdir(), 'plan-usage-optin-'));
+    root = join(dir, 'projects');
+    mkdirSync(root);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const saveOld = () =>
+    writeFileSync(join(dir, '.claude.json'), JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: NOW - LIVE_AFTER_MS - 1, utilization: PAYLOAD } }));
+  const login = () =>
+    writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'secret-token', expiresAt: NOW + 3_600_000 } }));
+
+  it('does not call out when live refresh is off, even with an old saved reading and a login', async () => {
+    saveOld();
+    login();
+    const fetchImpl = okFetch(PAYLOAD);
+    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    expect(result).toMatchObject({ source: 'saved', usage: { fiveHour: { percent: 10 } } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('sends no token with live off and no saved reading', async () => {
+    login();
+    const fetchImpl = okFetch(PAYLOAD);
+    const result = await getProfilePlanUsage('p', root, { now: NOW, fetchImpl, home: dir });
+    expect(result).toMatchObject({ source: 'none' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
