@@ -118,8 +118,8 @@ clean: ## stop the dashboard and remove the build (.next, ingest/dist); then mak
 	rm -rf .next ingest/dist
 	@echo "run make install before make start"
 
-db-reset: ## stop the dashboard and delete the DB: index, notes, pins, metrics log (CONFIRM=yes)
-	@test "$(CONFIRM)" = yes || { echo "this deletes $(DB), also your notes, pins and metrics log, which do not come back; run: make db-reset CONFIRM=yes" >&2; exit 2; }
+db-reset: ## stop the dashboard and delete the DB: index, notes, pins, reminders, metrics log (CONFIRM=yes)
+	@test "$(CONFIRM)" = yes || { echo "this deletes $(DB), also your notes, pins, reminders and metrics log, which do not come back; run: make db-reset CONFIRM=yes" >&2; exit 2; }
 	@$(AGENTHIVE) stop
 	rm -f "$(DB)" "$(DB)-wal" "$(DB)-shm"
-	@echo "deleted $(DB), with your notes, pins and metrics log; the next start indexes the session files again"
+	@echo "deleted $(DB), with your notes, pins, reminders and metrics log; the next start indexes the session files again"

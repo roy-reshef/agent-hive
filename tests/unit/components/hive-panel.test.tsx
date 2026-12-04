@@ -55,6 +55,7 @@ describe('parsePanelTab', () => {
     expect(parsePanelTab('metrics')).toBe('metrics')
     expect(parsePanelTab('chat')).toBe('chat')
     expect(parsePanelTab('jobs')).toBe('jobs')
+    expect(parsePanelTab('reminders')).toBe('reminders')
     expect(parsePanelTab('log')).toBeNull()
     expect(parsePanelTab('')).toBeNull()
   })
@@ -219,6 +220,35 @@ describe('HivePanel', () => {
     // No badge when nothing runs.
     rerender(<Harness events={[]} jobCount={0} />)
     expect(jobs().textContent).toBe('Jobs')
+  })
+
+  it('shows the number of due reminders on Reminders, in amber', () => {
+    function WithReminders({ count }: { count: number }) {
+      const columnRef = useRef<HTMLDivElement>(null)
+      return (
+        <div ref={columnRef}>
+          <HivePanel
+            open
+            containerRef={columnRef}
+            events={[]}
+            usage={<p>usage chart</p>}
+            rankings={<p>top lists</p>}
+            chat={<p>chat lines</p>}
+            reminders={<p>reminder rows</p>}
+            reminderCount={count}
+          />
+        </div>
+      )
+    }
+    const { rerender } = render(<WithReminders count={2} />)
+    const tab = () => screen.getByRole('tab', { name: /Reminders/ })
+    expect(tab().textContent).toBe('Reminders2')
+    const badge = tab().querySelector('.hive-panel-badge')
+    expect(badge?.classList.contains('is-count')).toBe(false)
+    expect(badge?.getAttribute('title')).toBe('2 reminders are due')
+
+    rerender(<WithReminders count={0} />)
+    expect(tab().textContent).toBe('Reminders')
   })
 
   it('remembers the selected tab when the panel mounts again', () => {

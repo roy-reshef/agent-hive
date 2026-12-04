@@ -55,7 +55,7 @@ export function unreadNeeds(events: HiveEvent[], seenId: number): number {
 export const PANEL_OPEN_STORAGE_KEY = 'agenthive:hive-panel-open'
 export const PANEL_TAB_STORAGE_KEY = 'agenthive:hive-panel-tab'
 
-export type PanelTab = 'usage' | 'rankings' | 'metrics' | 'chat' | 'jobs'
+export type PanelTab = 'usage' | 'rankings' | 'metrics' | 'chat' | 'jobs' | 'reminders'
 
 const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: 'usage', label: 'Token usage' },
@@ -63,6 +63,7 @@ const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: 'metrics', label: 'Metrics' },
   { id: 'chat', label: 'Chat' },
   { id: 'jobs', label: 'Jobs' },
+  { id: 'reminders', label: 'Reminders' },
 ]
 
 /**
@@ -120,19 +121,24 @@ interface HivePanelProps {
   jobs?: ReactNode
   /** Jobs that run now, for the count on the Jobs tab */
   jobCount?: number
+  /** Content of the Reminders tab (none: the tab is not shown) */
+  reminders?: ReactNode
+  /** Reminders that fired and are not done, for the count on the Reminders tab */
+  reminderCount?: number
 }
 
 /**
- * The bottom panel of every page: a drag handle on its top edge and five
+ * The bottom panel of every page: a drag handle on its top edge and six
  * tabs, Token usage (left, open first), Models & projects, Metrics (how long
- * agents waited for you), Chat (the hive log), and Jobs (background jobs,
- * crons and /loop wake-ups of the live sessions).
+ * agents waited for you), Chat (the hive log), Jobs (background jobs, crons
+ * and /loop wake-ups of the live sessions), and Reminders.
  *
  * WHAT the handle does: drag it, or focus it and press the up and down
  * arrows, to change the height. The Chat tab shows how many "needs you"
  * lines came while another tab was open. The Jobs tab shows how many jobs
  * run now, also while it is open: it is a live total, not an unread count,
- * so it does not need you and is gray, not amber. The height and the tab
+ * so it does not need you and is gray, not amber. The Reminders tab shows
+ * how many reminders are due, in amber: they need you. The height and the tab
  * are remembered in this browser.
  *
  * WHY every tab stays mounted (hidden when not selected, and also when the
@@ -140,13 +146,13 @@ interface HivePanelProps {
  * and the chat scroll position. A tab that is not on screen gets
  * ViewActiveContext false, so its data hooks stop fetching until it shows.
  */
-export function HivePanel({ open, containerRef, events, usage, rankings, metrics, chat, jobs, jobCount = 0 }: HivePanelProps) {
+export function HivePanel({ open, containerRef, events, usage, rankings, metrics, chat, jobs, jobCount = 0, reminders, reminderCount = 0 }: HivePanelProps) {
   const [height, onResize] = usePanelHeight()
   const [savedTab, setTab] = usePanelTab()
   const [seenId, setSeenId] = useState(0)
   const drag = useRef<{ startY: number; startHeight: number } | null>(null)
   const lastId = events[events.length - 1]?.id ?? 0
-  const content: Record<PanelTab, ReactNode> = { usage, rankings, metrics, chat, jobs }
+  const content: Record<PanelTab, ReactNode> = { usage, rankings, metrics, chat, jobs, reminders }
   // A tab with no content (Jobs, when the provider has none) is not shown.
   const tabs = TABS.filter(({ id }) => content[id] !== undefined)
   const tab = tabs.some(({ id }) => id === savedTab) ? savedTab : 'usage'
@@ -232,6 +238,9 @@ export function HivePanel({ open, containerRef, events, usage, rankings, metrics
             )}
             {id === 'jobs' && jobCount > 0 && (
               <span className="hive-panel-badge is-count" title={`${jobCount} ${jobCount === 1 ? 'job runs' : 'jobs run'} now`}>{jobCount}</span>
+            )}
+            {id === 'reminders' && reminderCount > 0 && (
+              <span className="hive-panel-badge" title={`${reminderCount} ${reminderCount === 1 ? 'reminder is' : 'reminders are'} due`}>{reminderCount}</span>
             )}
           </button>
         ))}

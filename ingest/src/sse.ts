@@ -18,7 +18,9 @@ export type SSEEventType =
   | 'session_removed'
   | 'sync_complete'
   /** A claude pane in agenthive tmux started, ended or changed session (see terminal/pane-watch.ts). */
-  | 'panes_changed';
+  | 'panes_changed'
+  /** A reminder was added, changed, deleted or fired (see reminders/scheduler.ts). */
+  | 'reminders_changed';
 
 export interface SSEEvent {
   event: SSEEventType;

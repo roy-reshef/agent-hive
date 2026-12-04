@@ -45,6 +45,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
+| `ingest/reminders/`, `lib/reminders/`, `components/reminders/` | Reminders: the scheduler that fires them and `notify-send` in ingest; the store, the Reminders tab and the alert in the browser. |
 | `types/trace.ts` | `TRACE_SOURCES`, the one list of provider ids. |
 | `scripts/` | The `agenthive` command, its tmux hook and pane scripts, the installer, and their bash tests. The Makefile only calls them. |
 
@@ -71,8 +72,8 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 
 ### Database
 
-- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
-- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
+- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`), reminders (`reminders`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
+- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log and the reminders, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
 - Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
 
 ### Documentation

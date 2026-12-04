@@ -182,6 +182,8 @@ export function useSSE(
         'session_removed',
         'sync_complete',
         'panes_changed',
+        // Reminders: lib/reminders/client.ts loads the list again.
+        'reminders_changed',
       ]
       for (const eventType of eventTypes) {
         es.addEventListener(eventType, ((msg: MessageEvent) => {

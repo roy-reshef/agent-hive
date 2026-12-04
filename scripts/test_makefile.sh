@@ -76,7 +76,7 @@ mk kill-sessions CONFIRM=no >/dev/null
 check "kill-sessions: CONFIRM other than yes exits 2" 2 $?
 out="$(mk db-reset)"
 check "db-reset: no CONFIRM exits 2" 2 $?
-check "db-reset: no CONFIRM names the data that is lost" yes "$(yes_if grep -q 'notes, pins and metrics log' <<<"$out")"
+check "db-reset: no CONFIRM names the data that is lost" yes "$(yes_if grep -q 'notes, pins, reminders and metrics log' <<<"$out")"
 out="$(mk kill-session)"
 check "kill-session: no ID exits 2" 2 $?
 check "kill-session: no ID prints usage" yes "$(yes_if grep -q 'usage: make kill-session ID=' <<<"$out")"

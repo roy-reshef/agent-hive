@@ -86,6 +86,16 @@ Sessions that you start with plain `claude` show too, but the dashboard cannot t
 - A permission prompt or a question shows on the Missions card and in the **Chat** tab of the bottom panel, with a button for each option and a field for your own text.
 - AgentHive types your answer only while the terminal still shows that same prompt.
 
+### Reminders
+
+The **Reminders** tab of the bottom panel lists your reminders: the due ones first, then the coming ones by time, then a closed Done group.
+
+- **New reminder**: a time, a title and details. Each row has Done, Postpone (10 minutes, 1 hour, tomorrow 09:00, or a time you pick), Edit and Delete. Reopen brings a done reminder back.
+- At its time, a reminder opens in front of any page, in every open dashboard tab, until you act on it or close it. The tab shows how many reminders are due.
+- When the dashboard tab is hidden, the browser also shows a desktop notification. It needs the browser's permission, which the Reminders tab asks for. The agent notification settings do not apply.
+- When no dashboard tab is open, AgentHive shows a desktop notification with `notify-send` (Debian/Ubuntu package `libnotify-bin`).
+- A reminder fires only while AgentHive runs. A reminder that came due while it was stopped fires at the next start, marked late.
+
 ### Run and control agents
 
 - **New agent**: the "+" in the left nav starts a claude or a plain shell, in the profile and the folder that you pick.
@@ -218,7 +228,7 @@ The make targets start the profiles in `DIRS`: by default the ones of `~/.claude
 | `make install`, `make update`, `make uninstall` | See [Install](#install) |
 | `make reinstall` | Stop, install and start again, after a code change |
 | `make clean` | Stop, and remove the build. Run `make install` after it. |
-| `make db-reset CONFIRM=yes` | Stop, and delete the database. **Your notes, pins and metrics log go with it and do not come back**, and neither do the transcript copies of pinned missions. The next start indexes the session files again. |
+| `make db-reset CONFIRM=yes` | Stop, and delete the database. **Your notes, pins, reminders and metrics log go with it and do not come back**, and neither do the transcript copies of pinned missions. The next start indexes the session files again. |
 
 For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `make check`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -227,7 +237,7 @@ For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `mak
 | Path | What it holds | Comes back after you delete it |
 | --- | --- | --- |
 | `~/.agenthive/ingest.db` | The index of the session files | Yes, from the session files |
-| same file | Notes, pins and the metrics log | No |
+| same file | Notes, pins, reminders and the metrics log | No |
 | `~/.agenthive/pinned/` | Transcript copies of pinned missions | No |
 | `~/.agenthive/serve.log` | The log of the background dashboard | Not needed |
 | The browser's localStorage | Notification settings, muted and seen sessions, panel sizes | No |
@@ -293,6 +303,7 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 - It types into claude sessions and shells in agenthive tmux. Every claude that you start with `agenthive claude` is open to it.
 - It reads the session files, which hold your prompts, code and tool output, and copies their content into the database.
 - It changes one value in Claude Code's files: `cleanupPeriodDays`, when you save it in Settings.
+- It runs `notify-send` to show a reminder as a desktop notification when no dashboard tab is open.
 
 **What protects it**
 

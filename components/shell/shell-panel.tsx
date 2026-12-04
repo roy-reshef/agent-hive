@@ -12,6 +12,9 @@ import { MetricsTab } from '@/components/hive/metrics-tab'
 import { Rankings } from '@/components/hive/rankings'
 import { TokenUsage } from '@/components/hive/token-usage'
 import { useMutedSessions } from '@/lib/hive/muted-sessions'
+import { RemindersTab } from '@/components/reminders/reminders-tab'
+import { dueReminders } from '@/lib/reminders/alerts'
+import { useReminders } from '@/lib/reminders/client'
 
 /**
  * Where a click on a chat line goes.
@@ -32,7 +35,7 @@ export function chatLineHref(pathname: string, hivePath: string, sessionPath: st
 /**
  * The bottom panel of the shell, on every page: Token usage, Models &
  * projects, Metrics, Chat (the hive log from the shared hive feed, and the
- * dialogs that wait for your answer), and Jobs.
+ * dialogs that wait for your answer), Jobs, and Reminders.
  *
  * @param containerRef - The column of the page and the panel, for the height limit
  */
@@ -45,6 +48,7 @@ export function ShellPanel({ containerRef }: { containerRef: RefObject<HTMLDivEl
   const select = useHiveFeed((s) => s.select)
   // The rows the Jobs tab lists, so the count and the table agree.
   const jobCount = useHiveFeed((s) => jobRows(s.agents).length)
+  const reminderCount = useReminders((s) => dueReminders(s.reminders).length)
 
   const onSelect = (sessionId: string) => {
     const target = chatLineHref(pathname, href('/hive'), href(`/sessions/${encodeURIComponent(sessionId)}`))
@@ -63,6 +67,8 @@ export function ShellPanel({ containerRef }: { containerRef: RefObject<HTMLDivEl
       chat={<ChatTab events={events} onSelect={onSelect} />}
       jobs={definition.ui.features.jobs ? <JobsTab /> : undefined}
       jobCount={jobCount}
+      reminders={<RemindersTab />}
+      reminderCount={reminderCount}
     />
   )
 }

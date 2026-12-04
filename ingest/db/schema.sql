@@ -310,6 +310,26 @@ CREATE TABLE IF NOT EXISTS session_seen (
 CREATE INDEX IF NOT EXISTS idx_session_seen_session ON session_seen(session_id, at);
 
 -- ============================================================================
+-- Reminders: what you want to see at a set time (db/reminders.ts). User data
+-- that the session files do not hold, so a rebuild of the index leaves the
+-- table in place, as it leaves the metrics log.
+-- ============================================================================
+
+-- due_at: when it is due. fired_at: when ingest showed it; NULL while it
+-- waits. done_at: when you marked it done; NULL while it is open. All ISO UTC,
+-- so text order is time order.
+CREATE TABLE IF NOT EXISTS reminders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  due_at TEXT NOT NULL,
+  fired_at TEXT,
+  done_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminders_due_at ON reminders(due_at);
+
+-- ============================================================================
 -- WAL mode
 -- ============================================================================
 

@@ -21,6 +21,10 @@ import { overviewRoutes } from './api/overview.js';
 import { metricsRoutes } from './api/metrics.js';
 import { notesRoutes } from './api/notes.js';
 import { seenRoutes } from './api/seen.js';
+import { createRemindersRoutes } from './api/reminders.js';
+import { fireDueReminders } from './db/reminders.js';
+import { startReminderScheduler, type ReminderScheduler } from './reminders/scheduler.js';
+import { showDesktopNotification } from './reminders/desktop-notify.js';
 import { insertPhases, readLastPhases } from './db/metrics-log.js';
 import { GONE_KEPT_MS, startPhaseRecorder, type PhaseRecorder } from './metrics/phase-recorder.js';
 import { createPinsRoutes, defaultPinsDeps } from './api/pins.js';
@@ -53,6 +57,7 @@ let context: ServiceContext | null = null;
 let retentionTimer: ReturnType<typeof setInterval> | null = null;
 let stopPaneWatch: (() => void) | null = null;
 let phaseRecorder: PhaseRecorder | null = null;
+let reminderScheduler: ReminderScheduler | null = null;
 
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -141,6 +146,13 @@ app.route('/', overviewRoutes);
 app.route('/', metricsRoutes);
 app.route('/', notesRoutes);
 app.route('/', seenRoutes);
+// A change tells the open tabs, and fires a reminder whose new time has passed.
+app.route('/', createRemindersRoutes({
+  onChange: () => {
+    sseManager.emit('reminders_changed', {});
+    reminderScheduler?.check();
+  },
+}));
 app.route('/', createPinsRoutes(defaultPinsDeps()));
 app.route('/', createCleanupSettingsRoutes(defaultCleanupDeps()));
 
@@ -199,6 +211,15 @@ export async function start(): Promise<void> {
       applyPinCopies(config.dbPath, 'daily');
     }, RETENTION_INTERVAL_MS);
     retentionTimer.unref?.();
+
+    // Reminders fire at their time: in the open tabs, or as a desktop
+    // notification when no tab listens (reminders/scheduler.ts).
+    reminderScheduler = startReminderScheduler({
+      fireDue: (nowIso) => fireDueReminders(getDatabase(), nowIso),
+      emitChanged: () => sseManager.emit('reminders_changed', {}),
+      openTabs: () => sseManager.getStats().subscribers,
+      notifyDesktop: (reminder) => showDesktopNotification(reminder),
+    });
 
     const syncState: StartupSyncState = {
       phase: 'starting',
@@ -370,6 +391,9 @@ export async function stop(): Promise<void> {
 
     stopPaneWatch?.();
     stopPaneWatch = null;
+
+    reminderScheduler?.stop();
+    reminderScheduler = null;
 
     await phaseRecorder?.stop(new Date().toISOString());
     phaseRecorder = null;

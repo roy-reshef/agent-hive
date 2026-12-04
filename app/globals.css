@@ -10,6 +10,7 @@
    - notes.css       the session notes panel on the session page
    - settings.css    the settings page
    - missions.css    the missions page (the home page)
+   - reminders.css   the Reminders tab, the reminder dialog and the reminder alert
 
    Order matters: later files win over earlier ones at equal specificity. */
 @import "../styles/tokens.css";
@@ -23,3 +24,4 @@
 @import "../styles/notes.css";
 @import "../styles/settings.css";
 @import "../styles/missions.css";
+@import "../styles/reminders.css";

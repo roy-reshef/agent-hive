@@ -74,11 +74,11 @@ export function openDatabase(config: DatabaseConfig): Database.Database {
  * Version of schema.sql. Raise it with every change to schema.sql.
  *
  * WHY a rebuild, not migration steps: the DB is an index of the session
- * files, so ingest can make it again. Only session_notes, mission_pins and
- * the metrics log (KEPT_TABLES) hold data that the files do not have, and a
- * rebuild keeps them.
+ * files, so ingest can make it again. Only session_notes, mission_pins, the
+ * metrics log and the reminders (KEPT_TABLES) hold data that the files do not
+ * have, and a rebuild keeps them.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Tables that schema.sql makes; initSchema checks that they exist. */
 const SCHEMA_TABLES = [
@@ -93,21 +93,23 @@ const SCHEMA_TABLES = [
   'mission_pins',
   'agent_phases',
   'session_seen',
+  'reminders',
 ];
 
 /**
- * The tables a rebuild leaves in place: the metrics log (db/metrics-log.ts).
+ * The tables a rebuild leaves in place: the metrics log (db/metrics-log.ts)
+ * and the reminders (db/reminders.ts).
  *
  * WHY in place, not read out and put back as the notes and the pins: the log
- * grows every day, and its rows do not refer to the index.
+ * grows every day, and the rows of both do not refer to the index.
  */
-const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen']);
+const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen', 'reminders']);
 
 /**
  * Make the schema of the open database current.
  *
  * WHAT: a new DB gets schema.sql. A DB made by another schema version is
- * rebuilt: all tables but the metrics log are dropped, schema.sql runs, and the
+ * rebuilt: all tables but the metrics log and the reminders are dropped, schema.sql runs, and the
  * session notes and the mission pins come back; sync then indexes the session
  * files again. A current DB only runs
  * schema.sql, which changes nothing (every statement is IF NOT EXISTS).
@@ -187,9 +189,9 @@ function rowsIfTable<T>(database: Database.Database, table: string, select: stri
 
 /**
  * Drop every table of a DB that another schema version made, except the
- * metrics log (KEPT_TABLES).
+ * metrics log and the reminders (KEPT_TABLES).
  *
- * WHY keep the notes, the pins and the log: they are the user's own data, the
+ * WHY keep the notes, the pins, the log and the reminders: they are the user's own data, the
  * only data that sync cannot make again from the session files.
  *
  * @param database - The open DB
