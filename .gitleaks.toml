@@ -1,0 +1,20 @@
+# gitleaks settings for the secret scan in CI (.github/workflows/ci.yml).
+#
+# WHAT: the default gitleaks rules, plus the values that are known to be safe.
+# WHY each exception: gitleaks reports the value, but it is not a secret. Add
+# an exception only for a made-up value, limit it to the files that use it,
+# and say where it comes from.
+
+title = "AgentHive gitleaks config"
+
+[extend]
+useDefault = true
+
+# The made-up terminal control token of the tests: the TOKEN constant in
+# ingest/api/terminal.test.ts, ingest/terminal/terminal-lib.test.ts and the
+# BFF terminal route tests. Real tokens are random per start.
+[[allowlists]]
+description = "Made-up terminal control token in the tests"
+condition = "AND"
+regexes = ['''^0123456789abcdef0123456789abcdef$''']
+paths = ['''\.test\.tsx?$''']
