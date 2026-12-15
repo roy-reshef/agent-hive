@@ -20,7 +20,7 @@ import {
 } from '@/ingest/sync/index';
 import type { IncrementalParseDelta, ParseResult } from '@/ingest/parser/types';
 import type { CursorDecision } from '@/ingest/sync';
-import type { TraceSubagentLink, TraceToolCall, TraceToolResultEvent } from '@/types/trace';
+import type { MessageRole, ToolCategory, TraceSubagentLink, TraceToolCall, TraceToolResultEvent } from '@/types/trace';
 import { claudeCodeProvider } from '@/ingest/providers/claude-code';
 
 /** The parser version sync stores for Claude Code files. */
@@ -47,11 +47,11 @@ function makeParseResultWithTools(
   const messages = Array.from({ length: messageCount }, (_, i) => ({
     id: `${sessionId}:${i}`,
     ordinal: i,
-    role: (i === 0 ? 'user' : 'assistant') as any,
+    role: (i === 0 ? 'user' : 'assistant') as MessageRole,
     content: i === 0 ? 'Run the command' : 'Running...',
     timestamp: `2024-01-01T00:0${i}:00Z`,
     sourceMetadata: {
-      sourceType: 'claude-code' as any,
+      sourceType: 'claude-code' as const,
       sourceFile: '/fake/session.jsonl',
       sourceLine: i + 1,
     },
@@ -61,10 +61,10 @@ function makeParseResultWithTools(
     type: 'tool_call' as const,
     id: tc.id ?? `toolu_${i}`,
     name: tc.name ?? 'Bash',
-    category: (tc.category ?? 'Bash') as any,
+    category: (tc.category ?? 'Bash') as ToolCategory,
     inputJson: tc.inputJson ?? '{}',
     resultEvents: tc.resultEvents ?? [],
-    status: (tc.status ?? 'success') as any,
+    status: (tc.status ?? 'success') as TraceToolCall['status'],
     messageOrdinal: tc.messageOrdinal ?? 1,
     sourceLine: tc.sourceLine ?? 1,
   }));

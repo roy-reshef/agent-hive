@@ -391,7 +391,7 @@ function claudeToolResultText(content: unknown): string {
     ? content
     : Array.isArray(content)
       ? content
-          .map((c: any) => (typeof c === 'string' ? c : c.text || JSON.stringify(c)))
+          .map((c: unknown) => (typeof c === 'string' ? c : (c as { text?: string }).text || JSON.stringify(c)))
           .join('\n')
       : JSON.stringify(content ?? '');
 }
@@ -472,12 +472,12 @@ function consumeClaudeRecord(read: ClaudeRead, parsed: ClaudeJsonlLine, lineNum:
   // Real Claude logs emit isCompactSummary: true (not just type: "compact")
   const isCompact =
     parsed.type === 'compact' ||
-    (parsed as any).isCompactSummary === true;
+    parsed.isCompactSummary === true;
   if (isCompact) {
     // Prefer compact.truncatedUuids; fall back to top-level truncatedUuids array
     const truncatedUuids: string[] =
-      (parsed as any).compact?.truncatedUuids ||
-      (parsed as any).truncatedUuids ||
+      parsed.compact?.truncatedUuids ||
+      parsed.truncatedUuids ||
       [];
     read.compacts++;
     for (const uuid of truncatedUuids) {
@@ -597,7 +597,7 @@ function consumeClaudeRecord(read: ClaudeRead, parsed: ClaudeJsonlLine, lineNum:
   // User messages: a tool_result-only record does not open a turn. Its
   // results pair with the matching tool calls.
   if (role === 'user' && Array.isArray(parsed.message.content)) {
-    const blocks = parsed.message.content as any[];
+    const blocks = parsed.message.content;
     const toolResultBlocks = blocks.filter((b) => b.type === 'tool_result');
     const nonToolResultBlocks = blocks.filter((b) => b.type !== 'tool_result');
 
@@ -1158,8 +1158,8 @@ function getClaudeTextContent(parsed: ClaudeJsonlLine): string {
   if (!Array.isArray(content)) return '';
 
   return content
-    .filter((block: any) => block?.type === 'text' && typeof block.text === 'string')
-    .map((block: any) => block.text)
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
     .join('\n');
 }
 
@@ -1213,7 +1213,7 @@ function extractXmlTag(content: string, tagName: string): string | undefined {
 }
 
 function createClaudeSystemMessage(
-  context: SessionContext,
+  context: ClaudeSessionContext,
   ordinal: number,
   lineNum: number,
   content: string,
@@ -1236,7 +1236,7 @@ function createClaudeSystemMessage(
       sourceType: 'claude-code',
       sourceFile: context.filePath,
       sourceLine: lineNum,
-      sourceVersion: (context as any).sourceVersion || 'unknown',
+      sourceVersion: context.sourceVersion || 'unknown',
       cwd,
       gitBranch,
     },
@@ -1259,7 +1259,7 @@ function createClaudeSystemMessage(
 function parseMessage(
   parsed: ClaudeJsonlLine,
   ordinal: number,
-  context: SessionContext,
+  context: ClaudeSessionContext,
   lineNum: number,
   cwd?: string,
   gitBranch?: string
@@ -1278,8 +1278,8 @@ function parseMessage(
   } else if (Array.isArray(msg.content)) {
     // Concatenate text blocks; tool_use blocks handled separately
     const textBlocks = msg.content
-      .filter((b: any) => b.type === 'text')
-      .map((b: any) => b.text || '');
+      .filter((b) => b.type === 'text')
+      .map((b) => b.text || '');
     content = textBlocks.join('\n');
   }
 
@@ -1287,7 +1287,7 @@ function parseMessage(
     sourceType: 'claude-code',
     sourceFile: context.filePath,
     sourceLine: lineNum,
-    sourceVersion: (context as any).sourceVersion || 'unknown',
+    sourceVersion: context.sourceVersion || 'unknown',
     cwd,
     gitBranch,
   };

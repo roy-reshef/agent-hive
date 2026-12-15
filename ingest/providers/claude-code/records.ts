@@ -30,13 +30,13 @@ export interface ClaudeJsonlLine {
           type: string;
           text?: string;
           name?: string;
-          input?: any;
+          input?: unknown;
           id?: string;
           // thinking block fields (Claude extended thinking)
           thinking?: string;
           // tool_result block fields
           tool_use_id?: string;
-          content?: string | Array<any>;
+          content?: string | unknown[];
           is_error?: boolean;
         }>;
     model?: string;
@@ -55,7 +55,11 @@ export interface ClaudeJsonlLine {
     gitBranch?: string;
   };
   timestamp?: string;
-  [key: string]: any;
+  // Compact summary lines (real logs set isCompactSummary, not only type: "compact").
+  isCompactSummary?: boolean;
+  compact?: { truncatedUuids?: string[] };
+  truncatedUuids?: string[];
+  [key: string]: unknown;
 }
 
 /**

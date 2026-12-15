@@ -362,6 +362,16 @@ describe('WatcherStatus', () => {
     expect(status.sourceCount).toBe(1);
     await watcher.stop();
   });
+
+  it('counts the session files it watches, also in sub folders, and no other file', async () => {
+    await createFile(path.join(tempDir, 'a.jsonl'));
+    await createFile(path.join(tempDir, 'project', 'b.jsonl'));
+    await createFile(path.join(tempDir, 'project', 'notes.txt'));
+    const watcher = createWatcher(buildConfig());
+    await watcher.start();
+    await vi.waitFor(() => expect(watcher.getStatus().filesWatched).toBe(2), { timeout: 5000 });
+    await watcher.stop();
+  }, 10000);
 });
 
 // ============================================================================

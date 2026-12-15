@@ -12,6 +12,7 @@
 
 import * as chokidar from 'chokidar';
 import * as fs from 'fs/promises';
+import * as path from 'path';
 import { logger } from '../logger';
 import type { SyncSourceType } from '../sync/index.js';
 
@@ -234,7 +235,14 @@ export function createWatcher(config: WatcherConfig): WatcherInstance {
           });
 
           watcher.on('ready', () => {
-            const filesWatched = (watcher as any)._watched ? Object.keys((watcher as any)._watched).length : 0;
+            // getWatched(): directory -> the names in it (files and folders).
+            // Count only the session files. WHY not _watched: chokidar keeps no
+            // such field, so that count was always 0.
+            const filesWatched = Object.entries(watcher.getWatched()).reduce(
+              (n, [parent, names]) =>
+                n + names.filter((name) => config.isSessionFile(sourceType, path.join(parent, name))).length,
+              0
+            );
             status.filesWatched += filesWatched;
             logger.debug(`[watcher] Ready on ${dir} — watching ${filesWatched} files`);
           });

@@ -38,7 +38,7 @@ Open <http://127.0.0.1:3029>. With `make dev`, terminal control is off. To test 
 | `bash scripts/test_install.sh` | The installer |
 | `bash scripts/test_makefile.sh` | The Makefile |
 
-`make lint` reports errors that were there before your change, so `make check` stops there. Run `make typecheck` and `make test` as well, and eslint on the files that you change.
+`make lint` reports no errors on main. Keep it so: a lint error fails CI. Warnings do not fail it.
 
 CI (`.github/workflows/ci.yml`) runs on each push to main and on each pull request: a gitleaks scan of the whole history, `make lint`, `make typecheck`, `make test` and the build. When gitleaks reports a made-up value in a test, add an exception to `.gitleaks.toml`, limited to the files that use it.
 
