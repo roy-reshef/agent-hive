@@ -40,7 +40,7 @@ Open <http://127.0.0.1:3029>. With `make dev`, terminal control is off. To test 
 
 `make lint` reports no errors on main. Keep it so: a lint error fails CI. Warnings do not fail it.
 
-CI (`.github/workflows/ci.yml`) runs on each push to main and on each pull request: a gitleaks scan of the whole history, `make lint`, `make typecheck`, `make test` and the build. When gitleaks reports a made-up value in a test, add an exception to `.gitleaks.toml`, limited to the files that use it.
+CI (`.github/workflows/ci.yml`) runs on each push to main and on each pull request: a gitleaks scan of the whole history, a Semgrep static analysis, `make lint`, `make typecheck`, `make test` and the build. When gitleaks reports a made-up value in a test, add an exception to `.gitleaks.toml`, limited to the files that use it. When Semgrep reports a false positive, put `// nosemgrep: <rule id>` on the line before it, and the reason on the line above that.
 
 Add unit tests to new functions, and document why a function exists and what it does.
 

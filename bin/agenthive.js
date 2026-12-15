@@ -51,6 +51,8 @@ function flushRecentLogs(reason) {
 }
 
 function spawnManaged(label, command, args, options) {
+  // WHY no Semgrep finding: command is always process.execPath (the callers below), never user input.
+  // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
   const child = spawn(command, args, {
     ...options,
     stdio: ["ignore", "pipe", "pipe"],

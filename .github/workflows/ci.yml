@@ -1,11 +1,13 @@
-# CI: the secret scan, lint, the typecheck, the tests and the build, on each
-# push to main and on each pull request.
+# CI: the secret scan, static analysis, lint, the typecheck, the tests and the
+# build, on each push to main and on each pull request.
 #
 # WHY commit ids, not tags: the owner of an action can move a tag to other
 # code; a commit id cannot change. The comment after each id names the version.
 # WHY read-only permissions: a pull request from a fork must not be able to
 # write to the repo through this workflow.
 # WHY lint is its own job: a lint error must not hide the test results.
+# WHY Semgrep: free, no account, and it reads TypeScript, React, Next.js and
+# workflow files (Bandit reads only Python). --metrics=off: it sends no usage data.
 name: CI
 
 on:
@@ -41,6 +43,26 @@ jobs:
           -v "$GITHUB_WORKSPACE:/repo:ro"
           ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose
+
+  sast:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A false positive gets "// nosemgrep: <rule id>" on the line before it,
+      # with the reason on the line above that.
+      - name: Semgrep
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -v "$GITHUB_WORKSPACE:/src:ro" -w /src
+          semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+          semgrep scan --metrics=off --error
+          --config p/javascript --config p/typescript --config p/nodejs
+          --config p/react --config p/nextjs --config p/github-actions
+          --config p/security-audit
 
   lint:
     name: Lint
