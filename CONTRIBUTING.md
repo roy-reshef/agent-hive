@@ -2,6 +2,18 @@
 
 Read [CLAUDE.md](CLAUDE.md) first: it holds the goal, the architecture, how to add a provider, and the rules for security, frontend, database and documentation. They apply to people and to agents.
 
+## Contributor License Agreement
+
+Before your first pull request can be merged, you agree to the [Contributor License Agreement](CLA.md). To agree, add this line to the description of that pull request:
+
+```text
+I have read CLA.md and I agree to it for all my contributions to AgentHive.
+```
+
+- You keep the copyright in your work.
+- The agreement lets the maintainer use your work in AgentHive and release it under any license, also under terms other than AGPL-3.0.
+- The maintainer alone decides what goes into AgentHive, its direction and its license. A pull request is a proposal: the maintainer can change it, decline it or replace it.
+
 ## Set up
 
 You need the [prerequisites](README.md#prerequisites) of the README. Use pnpm through corepack, not npm or yarn.

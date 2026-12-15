@@ -341,7 +341,7 @@ Run `agenthive doctor` first, then look at `agenthive logs`.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests and the rules for test data.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the tests and the rules for test data. Before your first pull request can be merged, you agree to the [Contributor License Agreement](CLA.md).
 
 ## License
 
