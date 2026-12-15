@@ -40,7 +40,7 @@ Open <http://127.0.0.1:3029>. With `make dev`, terminal control is off. To test 
 
 `make lint` reports errors that were there before your change, so `make check` stops there. Run `make typecheck` and `make test` as well, and eslint on the files that you change.
 
-CI (`.github/workflows/ci.yml`) runs on each push to main and on each pull request: a gitleaks scan of the whole history, `make typecheck`, `make test` and the build. Lint is not in CI yet. When gitleaks reports a made-up value in a test, add an exception to `.gitleaks.toml`, limited to the files that use it.
+CI (`.github/workflows/ci.yml`) runs on each push to main and on each pull request: a gitleaks scan of the whole history, `make lint`, `make typecheck`, `make test` and the build. When gitleaks reports a made-up value in a test, add an exception to `.gitleaks.toml`, limited to the files that use it.
 
 Add unit tests to new functions, and document why a function exists and what it does.
 
