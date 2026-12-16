@@ -1,0 +1,37 @@
+# Dependabot: weekly version updates for the npm packages and the GitHub
+# Actions. Minor and patch updates come as one PR per ecosystem; each major
+# update comes as its own PR.
+#
+# WHY these ignores: 4 majors are held on purpose, and a PR for them fails.
+# typescript >=6.1: typescript-eslint 8 does not accept it.
+# eslint 10: the eslint-config-next plugins accept eslint up to 9.
+# jsdom 31: breaks toHaveStyle on CSS custom properties.
+# @types/node 25+: the runtime is Node 24.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+      - dependency-name: eslint
+        versions: [">=10.0.0"]
+      - dependency-name: jsdom
+        versions: [">=31.0.0"]
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]

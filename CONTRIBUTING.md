@@ -2,6 +2,8 @@
 
 Read [CLAUDE.md](CLAUDE.md) first: it holds the goal, the architecture, how to add a provider, and the rules for security, frontend, database and documentation. They apply to people and to agents.
 
+To report a security hole, do not open an issue: see [SECURITY.md](SECURITY.md).
+
 ## Contributor License Agreement
 
 Before your first pull request can be merged, you agree to the [Contributor License Agreement](CLA.md). To agree, add this line to the description of that pull request:

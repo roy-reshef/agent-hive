@@ -1,0 +1,27 @@
+name: Feature request
+description: An idea that makes AgentHive better at its goal.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        AgentHive has one goal: help one user run many agents at the same time, with less to remember, check or switch to. Ideas that serve this goal fit best.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What must you remember, check or switch to today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should AgentHive do? What would you see or click?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do now
+      description: How you work around it today, if you do.

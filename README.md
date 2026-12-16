@@ -1,8 +1,13 @@
 # AgentHive
 
+[![CI](https://github.com/roy-reshef/agent-hive/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/roy-reshef/agent-hive/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 **Run many Claude Code agents at the same time, and see in one place which one needs you.**
 
 AgentHive is a local dashboard for [Claude Code](https://docs.anthropic.com/en/docs/claude-code). It reads the session files that Claude Code writes, shows every live agent, and lets you answer, type and start agents from the browser. You remember less, check less and switch less.
+
+AgentHive is an independent project. It is not affiliated with or endorsed by Anthropic.
 
 ![The Missions page: a timeline of the last hours, and one card for each mission, with the question or permission prompt of each agent that waits](docs/images/missions.png)
 
@@ -315,6 +320,8 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 
 - The checks stop other web pages. They do not stop other programs or other users on the same machine, who can reach the dashboard's port and send the same headers.
 - Do not run AgentHive on a shared machine, and do not put it behind a proxy or forward its port.
+
+To report a security hole, see [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Limits
 

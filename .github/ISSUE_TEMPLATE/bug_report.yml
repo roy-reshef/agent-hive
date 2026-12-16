@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in AgentHive does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste real session text, prompts, code, tokens or keys.** Session files hold your prompts and your code. Use made-up data, or remove the private parts.
+
+        For a security hole, do not open an issue: see the [security policy](https://github.com/roy-reshef/agent-hive/security/policy).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. agenthive start ~/.claude
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: AgentHive commit
+      description: Run `git rev-parse --short HEAD` in your clone.
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code version
+      description: Run `claude --version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS and Node.js version
+      placeholder: Ubuntu 24.04, Node.js 24
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: agenthive doctor
+      description: The output of `agenthive doctor`. Remove the paths that you do not want to show.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Only the lines about the problem, from `agenthive logs`. Remove private data.
+      render: text
