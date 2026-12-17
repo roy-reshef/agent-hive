@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/roy-reshef/agent-hive/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/roy-reshef/agent-hive/actions/workflows/ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/roy-reshef/agent-hive/badge)](https://scorecard.dev/viewer/?uri=github.com/roy-reshef/agent-hive)
 
 **Run many Claude Code agents at the same time, and see in one place which one needs you.**
 

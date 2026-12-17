@@ -1,0 +1,46 @@
+# OpenSSF Scorecard: scores the security practices of this repo (pinned
+# actions, the rules on main, the security policy, CI and more) and publishes
+# the score that the README badge shows.
+#
+# WHY the job skips a private repo: Scorecard publishes results only for a
+# public repo. The job runs when the repo is public.
+# WHY no upload to code scanning: the results are on scorecard.dev, and each
+# action less is one less third party in the workflow.
+# WHY commit ids, not tags: see ci.yml.
+name: Scorecard
+
+on:
+  # For the Branch-Protection check.
+  branch_protection_rule:
+  # Keeps the Maintained check current.
+  schedule:
+    - cron: "15 14 * * 0"
+  push:
+    branches: [main]
+  # A manual run, for example the first run after the repo becomes public.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Scorecard supports only the default branch.
+    if: github.event.repository.default_branch == github.ref_name && !github.event.repository.private
+    permissions:
+      id-token: write # signs the results that it publishes to api.scorecard.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
