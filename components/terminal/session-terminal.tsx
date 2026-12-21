@@ -49,7 +49,7 @@ const STATUS_TEXT: Record<TerminalKind, Record<Status, string>> = {
   },
   new: {
     connecting: 'Starting claude…',
-    attached: 'New claude: type your first prompt. Its session page opens after it.',
+    attached: 'New claude: its session page opens after the first prompt. In a new folder, it asks for your trust first.',
     ended: 'claude exited',
     failed: 'This claude does not run any more',
   },

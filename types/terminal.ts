@@ -68,7 +68,22 @@ export interface CloseShellResponse {
   closed: true
 }
 
-/** POST /agents: start a new claude in the agenthive tmux server. POST /shells takes the same body. */
+/**
+ * The models that the New agent dialog offers, as `claude --model` aliases.
+ * WHY aliases: each one follows the newest version of its model, so the list
+ * does not go out of date with each release.
+ */
+export const AGENT_MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
+export type AgentModel = (typeof AGENT_MODELS)[number]
+
+/**
+ * Most characters in the first prompt of a new claude.
+ * WHY: Linux refuses a command argument over 128 KB, and one character can
+ * take 3 bytes. This length always fits.
+ */
+export const AGENT_PROMPT_MAX_CHARS = 32_000
+
+/** POST /agents: start a new claude in the agenthive tmux server. POST /shells takes the same body, without prompt and model. */
 export interface NewAgentRequest {
   /** A served profile name */
   profile: string
@@ -77,6 +92,10 @@ export interface NewAgentRequest {
   /** The first pane size, in cells */
   cols?: number
   rows?: number
+  /** The task: claude starts to work on it at once. Absent: claude waits for you. */
+  prompt?: string
+  /** Absent: the model of the profile's own settings */
+  model?: AgentModel
 }
 
 /** How the dashboard continues a session that has no claude in agenthive tmux. */
@@ -118,6 +137,20 @@ export interface DirListing {
   dirs: string[]
   /** True when the folder has more subfolders than `dirs` holds */
   truncated: boolean
+}
+
+/** POST /dirs: create one folder, for the New agent folder browser. */
+export interface CreateDirRequest {
+  /** The folder to create it in; a leading ~ is allowed */
+  path: string
+  /** The name of the new folder */
+  name: string
+}
+
+/** The answer to POST /dirs. */
+export interface CreateDirResponse {
+  /** The name of the created folder, as the list shows it */
+  name: string
 }
 
 /** GET /agents/:name: a new claude, and its session once claude reports it. */

@@ -4,13 +4,15 @@
  * WHY: the dashboard starts claude on the user's machine. It must start in
  * the chosen directory with the chosen profile, never pass the control token,
  * add the SessionStart hook so the dashboard finds it, and leave no env file
- * behind when tmux fails.
+ * behind when tmux fails. The first prompt must reach claude as you wrote it.
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { AGENT_PROMPT_MAX_CHARS } from '../../types/terminal.js';
 import {
   agentSessionName,
   hookSettings,
+  parseAgentTask,
   profileConfigDir,
   resolveAgentDir,
   startAgentSession,
@@ -59,6 +61,22 @@ describe('profileConfigDir', () => {
   });
 });
 
+describe('parseAgentTask', () => {
+  it('leaves out what is missing or blank', () => {
+    expect(parseAgentTask(undefined, undefined)).toEqual({});
+    expect(parseAgentTask(' \n ', '')).toEqual({});
+    expect(parseAgentTask(42, null)).toEqual({});
+  });
+  it('keeps the task without the space around it, and a known model', () => {
+    expect(parseAgentTask('  fix the bug;\nthen test\n', 'haiku')).toEqual({ prompt: 'fix the bug;\nthen test', model: 'haiku' });
+  });
+  it('refuses an unknown model and a task that is too long', () => {
+    expect(parseAgentTask('x', '--dangerously-skip-permissions')).toEqual({ error: 'Unknown model' });
+    expect(parseAgentTask('x'.repeat(AGENT_PROMPT_MAX_CHARS), undefined)).toHaveProperty('prompt');
+    expect(parseAgentTask('x'.repeat(AGENT_PROMPT_MAX_CHARS + 1), undefined)).toEqual({ error: 'The task is longer than 32000 characters' });
+  });
+});
+
 describe('hookSettings', () => {
   it('adds the agenthive SessionStart hook, as the CLI does', () => {
     expect(JSON.parse(hookSettings('/repo'))).toEqual({
@@ -103,6 +121,16 @@ describe('startAgentSession', () => {
     expect(calls[0].env.AGENTHIVE_CONTROL_TOKEN).toBeUndefined();
     expect(d.writeEnvFile).toHaveBeenCalledWith(`export PATH='/usr/bin'\nexport CLAUDE_CONFIG_DIR='/h/.claude-personal'\n`);
     expect(removed).toEqual([]);
+  });
+
+  // WHY not in the tmux arguments: tmux cuts a final ";" and refuses a long command.
+  it('gives the model as an option, and the first prompt in the env file only', async () => {
+    const { d, calls } = deps();
+    await startAgentSession({ ...target, model: 'opus', prompt: "fix it's\nbug;" }, { cols: 100, rows: 30 }, d, '/h');
+    expect(calls[0].args.slice(-5)).toEqual(['claude', '--settings', hookSettings('/repo'), '--model', 'opus']);
+    expect(d.writeEnvFile).toHaveBeenCalledWith(
+      `export PATH='/usr/bin'\nexport CLAUDE_CONFIG_DIR='/h/.claude-personal'\nAGENTHIVE_PROMPT='fix it'\\''s\nbug;'\n`,
+    );
   });
 
   it('resumes a session when the target names one', async () => {

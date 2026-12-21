@@ -104,7 +104,8 @@ The **Reminders** tab of the bottom panel lists your reminders: the due ones fir
 
 ### Run and control agents
 
-- **New agent**: the "+" in the left nav starts a claude or a plain shell, in the profile and the folder that you pick.
+- **New agent**: the "+" in the left nav starts a claude or a plain shell, in the profile and the folder that you pick. For a claude you can also pick the model and write its first task: it starts to work at once, or after you trust a folder that is new to it.
+- **Folder browser**: the New agent dialog works as a file manager. A click selects a folder, a double click opens it, and there are Back, Forward, Up, the recent folders and a clickable path. **New folder** creates a folder there. You can also type a path; Tab completes it.
 - **Live terminal**: a session page switches between Replay and Terminal. Terminal is the same process as your terminal tab, so you can continue in either one. Shift+Enter or Ctrl+J adds a line. Shift+drag selects text and Ctrl+Shift+C copies it.
 - **Continue**: Terminal on a session that does not run offers Resume, or Start new, in the session's own profile and folder.
 - **Shell**: a plain shell in the session's folder, next to the terminal or the replay.
@@ -309,6 +310,7 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 - It types into claude sessions and shells in agenthive tmux. Every claude that you start with `agenthive claude` is open to it.
 - It reads the session files, which hold your prompts, code and tool output, and copies their content into the database.
 - It changes one value in Claude Code's files: `cleanupPeriodDays`, when you save it in Settings.
+- It creates a folder where you ask for one with New folder in the New agent dialog. It does not rename or delete folders.
 - It runs `notify-send` to show a reminder as a desktop notification when no dashboard tab is open.
 
 **What protects it**

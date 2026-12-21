@@ -1,10 +1,11 @@
 /**
- * Tests for the BFF of continuing a session (lib/agent-tools/agent-control-proxy.ts:
- * continueOptions, continueSession).
+ * Tests for the BFF of agent control (lib/agent-tools/agent-control-proxy.ts):
+ * continue a session, start a new claude, create a folder.
  *
  * WHY: the browser may choose only the mode and the size. The folder and the
  * profile must come from ingest, which reads them from the session. Ingest's
- * status and reason must reach the dialog.
+ * status and reason must reach the dialog. A new claude and a new folder get
+ * only the known fields, and only from a trusted request.
  */
 
 import type { NextRequest } from 'next/server'
@@ -31,7 +32,7 @@ vi.mock('@/lib/agent-tools/terminal-server', () => ({
   controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
 }))
 
-import { continueOptions, continueSession } from './agent-control-proxy'
+import { continueOptions, continueSession, createAgentDir, startNewAgent } from './agent-control-proxy'
 
 const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
 const post = (body: unknown) =>
@@ -83,6 +84,37 @@ describe('continueSession', () => {
   it('refuses a missing or unknown mode without asking ingest', async () => {
     expect((await continueSession(post({ mode: 'fork' }), 'claude-code', ID)).status).toBe(400)
     expect((await continueSession(post(null), 'claude-code', ID)).status).toBe(400)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('startNewAgent', () => {
+  it('forwards the task and the model with the other known fields only', async () => {
+    state.answer = { status: 201, data: { name: 'claude-app-ab12' } }
+    const body = { profile: 'personal', cwd: '~/dev/app', cols: 120, rows: 32, prompt: 'fix the bug', model: 'opus' }
+    const res = await startNewAgent(post({ ...body, resume: ID }), 'claude-code')
+    expect(res.status).toBe(201)
+    expect(state.calls).toEqual([{ path: '/api/v1/agents', method: 'POST', body }])
+  })
+})
+
+describe('createAgentDir', () => {
+  it('forwards the folder and the name only, and passes on the reason of a refusal', async () => {
+    state.answer = { status: 201, data: { name: 'new' } }
+    const res = await createAgentDir(post({ path: '~/dev', name: 'new', recursive: true }), 'claude-code')
+    expect(res.status).toBe(201)
+    expect(state.calls).toEqual([{ path: '/api/v1/dirs', method: 'POST', body: { path: '~/dev', name: 'new' } }])
+
+    state.answer = new IngestHttpError(409, '"new" already exists')
+    const taken = await createAgentDir(post({ path: '~/dev', name: 'new' }), 'claude-code')
+    expect(taken.status).toBe(409)
+    expect(await taken.json()).toEqual({ error: '"new" already exists' })
+  })
+
+  it('refuses an untrusted request and a missing body without asking ingest', async () => {
+    expect((await createAgentDir(post(null), 'claude-code')).status).toBe(400)
+    state.trusted = false
+    expect((await createAgentDir(post({ path: '~/dev', name: 'new' }), 'claude-code')).status).toBe(403)
     expect(state.calls).toEqual([])
   })
 })

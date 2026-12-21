@@ -1,7 +1,7 @@
 /**
  * BFF for agent control: can the dashboard start a claude, start one, ask
- * how a new one is, start, list and close plain shells, list folders for its
- * dialog, end a session, cancel a job of a session, answer the dialog of a
+ * how a new one is, start, list and close plain shells, list and create
+ * folders for its dialog, end a session, cancel a job of a session, answer the dialog of a
  * session, and continue a session that has no claude in tmux.
  *
  * WHAT: checks a browser request, adds the control token, and passes the
@@ -38,6 +38,7 @@ import {
   type AnswerDialogRequest,
   type CancelJobRequest,
   type ContinueRequest,
+  type CreateDirRequest,
   type NewAgentRequest,
   type TerminalAvailability,
 } from '@/types/terminal'
@@ -101,8 +102,8 @@ export async function startNewAgent(request: NextRequest, tool: string): Promise
   if (refused) return refused
   const body = await request.json().catch(() => null) as Partial<NewAgentRequest> | null
   if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
-  const { profile, cwd, cols, rows } = body
-  return passJson('/api/v1/agents', 'POST', { profile, cwd, cols, rows })
+  const { profile, cwd, cols, rows, prompt, model } = body
+  return passJson('/api/v1/agents', 'POST', { profile, cwd, cols, rows, prompt, model })
 }
 
 /**
@@ -171,6 +172,22 @@ export async function listAgentDirs(request: NextRequest, tool: string): Promise
   if (refused) return refused
   const folder = request.nextUrl.searchParams.get('path') ?? ''
   return passJson(`/api/v1/dirs?${new URLSearchParams({ path: folder })}`, 'GET')
+}
+
+/**
+ * POST: create one folder (CreateDirRequest -> CreateDirResponse), for the
+ * New agent dialog; passes on only the known fields.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export async function createAgentDir(request: NextRequest, tool: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<CreateDirRequest> | null
+  if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
+  const { path, name } = body
+  return passJson('/api/v1/dirs', 'POST', { path, name })
 }
 
 /**

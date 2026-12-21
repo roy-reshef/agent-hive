@@ -17,11 +17,20 @@
 import { randomBytes } from 'crypto';
 import os from 'os';
 import path from 'path';
+import { AGENT_MODELS, AGENT_PROMPT_MAX_CHARS, type AgentModel } from '../../types/terminal.js';
 import type { Profile } from '../config/tool-dirs.js';
 import { envFileText, shellEnv, type ShellDeps } from './shell.js';
 
-/** Where a new claude runs. */
-export interface AgentTarget {
+/** What a new claude gets from the dialog: its first prompt and its model, both optional. */
+export interface AgentTask {
+  /** The first prompt; absent: claude waits for you */
+  prompt?: string;
+  /** Absent: the model of the profile's own settings */
+  model?: AgentModel;
+}
+
+/** Where a new claude runs, and what it starts with. */
+export interface AgentTarget extends AgentTask {
   /** tmux session name, claude-<folder>-<4 hex> */
   name: string;
   /** Its working directory */
@@ -72,6 +81,24 @@ export function resolveAgentDir(
 }
 
 /**
+ * The first prompt and the model from the dialog, checked.
+ *
+ * WHAT: a missing or blank value is left out, so claude starts as it does
+ * without the field.
+ * WHY refuse an unknown model: claude would start, and fail only at its first turn.
+ *
+ * @param prompt - The dialog's task
+ * @param model  - The dialog's model
+ */
+export function parseAgentTask(prompt: unknown, model: unknown): AgentTask | { error: string } {
+  const text = typeof prompt === 'string' ? prompt.trim() : '';
+  if (text.length > AGENT_PROMPT_MAX_CHARS) return { error: `The task is longer than ${AGENT_PROMPT_MAX_CHARS} characters` };
+  const known = AGENT_MODELS.find((each) => each === model);
+  if (model && !known) return { error: 'Unknown model' };
+  return { ...(text && { prompt: text }), ...(known && { model: known }) };
+}
+
+/**
  * The config dir of a served profile: the parent of its projects root.
  *
  * WHY refuse a root not named projects: its config dir is unknown, and
@@ -101,7 +128,7 @@ export function hookSettings(repoRoot: string): string {
   return JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
 }
 
-/** A path as one shell word. */
+/** A text as one shell word. */
 function shellQuote(text: string): string {
   return /^[A-Za-z0-9_./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
@@ -112,8 +139,11 @@ function shellQuote(text: string): string {
  * WHAT: writes the clean env (with the profile's CLAUDE_CONFIG_DIR) to an env
  * file, and starts the pane script with claude. The pane deletes
  * the file after it reads it; on a tmux failure this function deletes it.
+ * WHY the first prompt goes in that file, not in the tmux command: tmux cuts
+ * a ";" from the end of an argument, and refuses a command over 16 KB. The
+ * line has no "export", so claude does not get it as an env var.
  *
- * @param target - Name, directory, profile, and the session to resume, if any
+ * @param target - Name, directory, profile, first prompt and model, and the session to resume, if any
  * @param size   - The first size of the pane; the browser resizes it when it attaches
  * @param deps   - tmux, env and files; fakes in tests
  * @param home   - The user's home directory (shellEnv leaves ~/.claude to the default)
@@ -125,7 +155,8 @@ export async function startAgentSession(
   home: string = os.homedir(),
 ): Promise<void> {
   const env = shellEnv(deps.env, target.configDir, home);
-  const envFile = deps.writeEnvFile(envFileText(env));
+  const promptLine = target.prompt ? `AGENTHIVE_PROMPT=${shellQuote(target.prompt)}\n` : '';
+  const envFile = deps.writeEnvFile(envFileText(env) + promptLine);
   try {
     await deps.run('tmux', [
       '-L', deps.socket,
@@ -134,6 +165,7 @@ export async function startAgentSession(
       '-x', String(size.cols), '-y', String(size.rows),
       '--', 'bash', path.join(deps.repoRoot, 'scripts', 'agenthive-pane.sh'), envFile,
       'claude', '--settings', hookSettings(deps.repoRoot),
+      ...(target.model ? ['--model', target.model] : []),
       ...(target.resume ? ['--resume', target.resume] : []),
     ], env);
   } catch (error) {

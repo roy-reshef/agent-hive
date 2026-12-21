@@ -80,6 +80,9 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
   const sendStopRequest = vi.fn<TerminalDeps['sendStopRequest']>(async () => ({ sent: true as const }));
   const answerDialog = vi.fn<TerminalDeps['answerDialog']>(async () => ({ sent: true as const }));
   const closeShell = vi.fn<TerminalDeps['closeShell']>(async (name) => name === 'term-app-ab12');
+  const createDir = vi.fn<TerminalDeps['createDir']>((_folder, name) => (name === 'web'
+    ? { error: '"web" already exists', status: 409 }
+    : { name: String(name) }));
   const deps: TerminalDeps = {
     token: TOKEN,
     socket: 'agenthive',
@@ -104,12 +107,13 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
     listDirs: (folder) => (folder === '~/dev'
       ? { dir: '/h/dev', parent: '/h', home: '/h', dirs: ['app', 'web'], truncated: false }
       : { error: `No such directory: ${String(folder)}`, status: 404 }),
+    createDir,
     runningJobs,
     sendStopRequest,
     answerDialog,
     ...overrides,
   };
-  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, answerDialog, closeShell };
+  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, answerDialog, closeShell, createDir };
 }
 
 /**
@@ -284,6 +288,30 @@ describe('GET /api/v1/dirs', () => {
   });
 });
 
+describe('POST /api/v1/dirs', () => {
+  const post = (app: ReturnType<typeof setup>['app'], body: unknown, headers: Record<string, string> = auth) =>
+    app.request('/api/v1/dirs', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('creates nothing without control or without a body', async () => {
+    const off = setup({ token: null });
+    expect((await post(off.app, { path: '~/dev', name: 'new' })).status).toBe(403);
+    const on = setup();
+    expect((await post(on.app, { path: '~/dev', name: 'new' }, {})).status).toBe(401);
+    expect((await post(on.app, null)).status).toBe(400);
+    expect(on.createDir).not.toHaveBeenCalled();
+  });
+  it('creates the folder, and says why it cannot', async () => {
+    const { app, createDir } = setup();
+    const res = await post(app, { path: '~/dev', name: 'new' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ name: 'new' });
+    expect(createDir).toHaveBeenCalledWith('~/dev', 'new');
+    const taken = await post(app, { path: '~/dev', name: 'web' });
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toEqual({ error: '"web" already exists' });
+  });
+});
+
 describe('POST /api/v1/agents', () => {
   const post = (app: ReturnType<typeof setup>['app'], body: unknown, headers: Record<string, string> = auth) =>
     app.request('/api/v1/agents', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -303,6 +331,13 @@ describe('POST /api/v1/agents', () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ name: 'claude-app-ab12' });
     expect(startAgent).toHaveBeenCalledWith(AGENT_TARGET, { cols: 100, rows: 30 });
+  });
+  it('starts claude with the task and the model, and starts nothing for an unknown model', async () => {
+    const { app, startAgent } = setup();
+    expect((await post(app, { profile: 'personal', cwd: '/work/app', model: 'gpt' })).status).toBe(400);
+    expect(startAgent).not.toHaveBeenCalled();
+    await post(app, { profile: 'personal', cwd: '/work/app', model: 'sonnet', prompt: 'fix the bug;' });
+    expect(startAgent).toHaveBeenCalledWith({ ...AGENT_TARGET, model: 'sonnet', prompt: 'fix the bug;' }, { cols: 120, rows: 32 });
   });
   it('starts nothing without node-pty, and is 502 when tmux fails', async () => {
     const noPty = setup({ loadSpawn: async () => { throw new Error('no module'); } });

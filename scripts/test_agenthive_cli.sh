@@ -104,6 +104,15 @@ check "pane: a var only the tmux server had is dropped, the pane's own stay" "/h
   "$(STALE_SERVER_VAR=x TMUX_PANE=%9 TERM=tmux-256color CLAUDE_CONFIG_DIR=/h/.claude \
     bash "$SCRIPTS/agenthive-pane.sh" "$TMP/pane.env" bash -c 'echo "$CLAUDE_CONFIG_DIR|${STALE_SERVER_VAR:-}|$TMUX_PANE|$TERM"')"
 
+# The prompt must reach the command as written: a final ";", quotes, several lines, a leading "-".
+show_args='printf "%s|" "$@" "${AGENTHIVE_PROMPT:-not in env}"'
+printf 'declare -x PATH="%s"\nAGENTHIVE_PROMPT=%q\n' "$PATH" $'-fix "it";\n$HOME;' >"$TMP/pane.env"
+check "pane: the first prompt is the last argument, as written, and not in the env" $'--model|opus|--|-fix "it";\n$HOME;|not in env|' \
+  "$(bash "$SCRIPTS/agenthive-pane.sh" "$TMP/pane.env" bash -c "$show_args" show --model opus)"
+printf 'declare -x PATH="%s"\n' "$PATH" >"$TMP/pane.env"
+check "pane: no prompt adds no argument" "--model|opus|not in env|" \
+  "$(AGENTHIVE_PROMPT=stale bash "$SCRIPTS/agenthive-pane.sh" "$TMP/pane.env" bash -c "$show_args" show --model opus)"
+
 # --- session_id_from_json (hook) ---
 check "hook: compact JSON" "abc-123" "$(session_id_from_json '{"session_id":"abc-123","source":"startup"}')"
 check "hook: pretty JSON" "ef09c211-b2ef" "$(session_id_from_json $'{\n  "session_id": "ef09c211-b2ef",\n  "cwd": "/w"\n}')"

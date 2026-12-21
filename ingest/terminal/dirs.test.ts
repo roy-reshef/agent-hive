@@ -3,10 +3,11 @@
  *
  * WHY: the list must hold only folders (also links to folders), no files and
  * no hidden folders, in name order, and say why a folder cannot be listed.
+ * A new folder must land in the folder you look at, and nowhere else.
  */
 
 import { describe, expect, it } from 'vitest';
-import { DIR_LIST_LIMIT, listDirs, type DirEntry, type DirFs } from './dirs.js';
+import { DIR_LIST_LIMIT, createDir, listDirs, type DirEntry, type DirFs } from './dirs.js';
 
 /** A folder entry, a file entry, or a symlink entry. */
 const folder = (name: string): DirEntry => ({ name, isDirectory: () => true, isSymbolicLink: () => false });
@@ -62,5 +63,44 @@ describe('listDirs', () => {
     expect(listDirs('/nope', '/h', fs)).toEqual({ error: 'No such directory: /nope', status: 404 });
     expect(listDirs('/locked', '/h', fs)).toEqual({ error: 'No permission to read /locked', status: 403 });
     expect(listDirs('/gone', '/h', fs)).toEqual({ error: 'Cannot read /gone', status: 404 });
+  });
+});
+
+describe('createDir', () => {
+  /** A fake file system with the folder /h/dev; mkdir fails with `code` when given. */
+  function setup(code?: string) {
+    const made: string[] = [];
+    const fs = {
+      isDir: (dir: string) => dir === '/h/dev',
+      mkdir: (dir: string) => {
+        if (code) throw Object.assign(new Error(code), { code });
+        made.push(dir);
+      },
+    };
+    return { made, create: (name: unknown, folderPath: unknown = '~/dev') => createDir(folderPath, name, '/h', fs) };
+  }
+
+  it('creates one folder in the folder, without the space around the name', () => {
+    const { made, create } = setup();
+    expect(create(' my app ')).toEqual({ name: 'my app' });
+    expect(made).toEqual(['/h/dev/my app']);
+  });
+
+  it('refuses a name that would land elsewhere or not show, and a wrong folder', () => {
+    const { made, create } = setup();
+    expect(create('')).toEqual({ error: 'Enter a name', status: 400 });
+    expect(create(7)).toEqual({ error: 'Enter a name', status: 400 });
+    expect(create('../x')).toMatchObject({ status: 400 });
+    expect(create('a/b')).toEqual({ error: 'A folder name cannot hold "/"', status: 400 });
+    expect(create('..')).toEqual({ error: 'A name that starts with "." is hidden here', status: 400 });
+    expect(create('x', '/nope')).toEqual({ error: 'No such directory: /nope', status: 400 });
+    expect(create('x', 'dev')).toMatchObject({ status: 400 });
+    expect(made).toEqual([]);
+  });
+
+  it('says why the folder was not created', () => {
+    expect(setup('EEXIST').create('web')).toEqual({ error: '"web" already exists', status: 409 });
+    expect(setup('EACCES').create('web')).toEqual({ error: 'No permission to create a folder in /h/dev', status: 403 });
+    expect(setup('ENAMETOOLONG').create('web')).toEqual({ error: 'Cannot create "web"', status: 400 });
   });
 });

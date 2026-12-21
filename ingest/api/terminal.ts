@@ -18,6 +18,8 @@
  *   POST /api/v1/shells/:name/close             kill one of them (CloseShellResponse)
  *   GET  /api/v1/dirs?path=<folder>              DirListing: the subfolders of a folder, for the
  *                                               New agent dialog (see terminal/dirs.ts)
+ *   POST /api/v1/dirs                           CreateDirRequest: create one folder, for the same
+ *                                               dialog (CreateDirResponse)
  *   POST /api/v1/sessions/:id/end               end the session's claude and its shell
  *                                               (EndSessionResponse; see terminal/end.ts)
  *   POST /api/v1/sessions/:id/jobs/cancel       CancelJobRequest: ask the session's claude to
@@ -48,7 +50,7 @@
  */
 
 import { execFile } from 'child_process';
-import { readdirSync } from 'fs';
+import { mkdirSync, readdirSync } from 'fs';
 import os from 'os';
 import { promisify } from 'util';
 import { Hono, type Context } from 'hono';
@@ -68,6 +70,7 @@ import {
   type CancelJobResponse,
   type CloseShellResponse,
   type ContinueOptions,
+  type CreateDirResponse,
   type DirListing,
   type EndSessionResponse,
   type NewAgentResponse,
@@ -91,6 +94,7 @@ import {
 import { createTerminalHub, loadNodePtySpawn, type SpawnPty, type TerminalHub } from '../terminal/hub.js';
 import {
   agentSessionName,
+  parseAgentTask,
   profileConfigDir,
   resolveAgentDir,
   startAgentSession,
@@ -102,7 +106,7 @@ import { keepPinCopy, pinCopiesDir } from '../sync/pin-copies.js';
 import { getConfig } from '../config/index.js';
 import { logger } from '../logger.js';
 import { endAgentSession, type EndTarget } from '../terminal/end.js';
-import { listDirs } from '../terminal/dirs.js';
+import { createDir, listDirs } from '../terminal/dirs.js';
 import { sendStopRequest, stopRequestText } from '../terminal/job-cancel.js';
 import { answerDialog } from '../terminal/dialog-answer.js';
 import {
@@ -167,6 +171,8 @@ export interface TerminalDeps {
   endSession: (target: EndTarget) => Promise<{ forced: boolean }>;
   /** The subfolders of a folder from the dialog, or an error text with its status (see listDirs). */
   listDirs: (folder: unknown) => DirListing | { error: string; status: 400 | 403 | 404 };
+  /** Create one folder in a folder from the dialog, or an error text with its status (see createDir). */
+  createDir: (folder: unknown, name: unknown) => CreateDirResponse | { error: string; status: 400 | 403 | 409 };
   /** The jobs of a session that still run (see readBackground). */
   runningJobs: (sessionId: string, processStartMs?: number) => BackgroundJob[];
   /** Type a stop request into a claude pane, or say why it did not (see sendStopRequest). */
@@ -258,6 +264,7 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
       readdir: (dir) => readdirSync(dir, { withFileTypes: true }),
       isDir: isDirectory,
     }),
+    createDir: (folder, name) => createDir(folder, name, os.homedir(), { mkdir: (dir) => mkdirSync(dir), isDir: isDirectory }),
     runningJobs: (sessionId, processStartMs) => readBackground(getDatabase(), sessionId, Date.now(), processStartMs).jobs,
     sendStopRequest: (paneId, text) => sendStopRequest(paneId, text, {
       socket,
@@ -462,11 +469,13 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
     if (cols === null || rows === null) return c.json({ error: 'Invalid terminal size' }, 400);
     const target = deps.resolveAgent(body.profile, body.cwd);
     if ('error' in target) return c.json({ error: target.error }, 400);
+    const task = parseAgentTask(body.prompt, body.model);
+    if ('error' in task) return c.json({ error: task.error }, 400);
     // Load node-pty first: a claude that no view can show would wait unseen.
     const spawn = await loadSpawn(c);
     if (spawn instanceof Response) return spawn;
     try {
-      await deps.startAgent(target, { cols, rows });
+      await deps.startAgent({ ...target, ...task }, { cols, rows });
     } catch {
       return c.json({ error: 'Could not start claude in tmux' }, 502);
     }
@@ -481,6 +490,17 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
     const listing = deps.listDirs(c.req.query('path'));
     if ('error' in listing) return c.json({ error: listing.error }, listing.status);
     return c.json(listing satisfies DirListing);
+  });
+
+  // "New folder" of the same browser. It only creates: no route renames or deletes.
+  routes.post('/api/v1/dirs', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') return c.json({ error: 'Invalid request' }, 400);
+    const created = deps.createDir(body.path, body.name);
+    if ('error' in created) return c.json({ error: created.error }, created.status);
+    return c.json(created satisfies CreateDirResponse, 201);
   });
 
   routes.get('/api/v1/agents/:name', async (c) => {

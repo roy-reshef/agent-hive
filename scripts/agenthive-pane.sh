@@ -10,6 +10,10 @@
 #      otherwise leak into this claude and pick the wrong profile. Only the
 #      pane's own TMUX, TMUX_PANE and TERM stay. The file can hold secrets, so
 #      it is deleted before the command starts.
+#      The file can also set AGENTHIVE_PROMPT (not exported): the first prompt
+#      of a new claude, added as the last argument. WHY "--" before it: a
+#      prompt that starts with "-" is not an option. WHY not a tmux argument:
+#      see startAgentSession in ingest/terminal/agent.ts.
 set -u
 env_file="$1"
 shift
@@ -22,4 +26,4 @@ done
 # shellcheck disable=SC1090
 source "$env_file" 2>/dev/null
 rm -f "$env_file"
-exec "$@"
+exec "$@" ${AGENTHIVE_PROMPT:+-- "$AGENTHIVE_PROMPT"}

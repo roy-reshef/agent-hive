@@ -4,7 +4,8 @@
  * New agent: the "+" in the left bar, its dialog, and the status of a new claude.
  *
  * WHAT: the dialog asks for claude or a shell, a profile and a directory (a
- * folder browser, see dir-picker.tsx). Claude starts in the agenthive tmux
+ * folder browser, see dir-picker.tsx), and for a claude also for its model
+ * and its first task, both optional. Claude starts in the agenthive tmux
  * server (BFF POST /agents), and the New agent page of its tmux session
  * opens. That page asks for the status until claude has a session. A shell
  * (BFF POST /shells) opens on its shell page, and the left bar lists it
@@ -15,20 +16,20 @@
  * so a claude that you start in it uses that profile.
  */
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { useAgentTool, useProfiles } from '@/lib/agent-tools/client-hooks'
 import { useProfileStore } from '@/stores/profile-store'
 import { defaultProfile, recentDirs } from '@/lib/terminal/new-agent'
-import { folderValue } from '@/lib/terminal/dir-picker'
+import { chosenDir, firstState, type PickerState } from '@/lib/terminal/dir-picker'
 import { DirPicker } from './dir-picker'
 import { cn } from '@/lib/utils'
 import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import type { AgentToolId } from '@/lib/agent-tools/types'
-import type { NewAgentResponse, NewAgentStatus } from '@/types/terminal'
+import { AGENT_MODELS, AGENT_PROMPT_MAX_CHARS, type AgentModel, type NewAgentResponse, type NewAgentStatus } from '@/types/terminal'
 
 /** What the dialog starts: a claude, or a plain shell. */
 export type NewKind = 'claude' | 'shell'
@@ -37,6 +38,47 @@ export type NewKind = 'claude' | 'shell'
 const KIND_TEXT: Record<NewKind, { option: string; title: string; start: string; failed: string }> = {
   claude: { option: 'Claude', title: 'New agent', start: 'Start claude', failed: 'Could not start claude' },
   shell: { option: 'Shell', title: 'New shell', start: 'Open shell', failed: 'Could not start the shell' },
+}
+
+/** The models of the dialog; '' sends no model, so the profile's own setting applies. */
+const MODEL_OPTIONS: ReadonlyArray<{ value: AgentModel | ''; label: string }> = [
+  { value: '', label: 'Default' },
+  ...AGENT_MODELS.map((model) => ({ value: model, label: model[0].toUpperCase() + model.slice(1) })),
+]
+
+/**
+ * One choice of the dialog: a label and a row of options, one of them active.
+ *
+ * @param label    - The label
+ * @param options  - The options, in order
+ * @param value    - The active option
+ * @param onChange - Gets the option you pick
+ */
+function Choice<T extends string>({ label, options, value, onChange }: {
+  label: string
+  options: ReadonlyArray<{ value: T; label: string }>
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="new-agent-field">
+      <span className="new-agent-label">{label}</span>
+      <div className="seg is-small" role="radiogroup" aria-label={label}>
+        {options.map((each) => (
+          <button
+            key={each.value}
+            type="button"
+            role="radio"
+            aria-checked={each.value === value}
+            className={cn('seg-option', each.value === value && 'is-active')}
+            onClick={() => onChange(each.value)}
+          >
+            {each.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -108,11 +150,15 @@ export function useNewAgentStatus(toolId: string, name: string): NewAgentStatus 
 }
 
 /**
- * The dialog: claude or shell, profile, directory, Start. A modal in the
- * middle of the page. It closes on Escape (see NewAgentButton) or a click outside it.
+ * The dialog: claude or shell, profile, model, directory, task, Start. A
+ * modal in the middle of the page. It closes on Escape (see NewAgentButton)
+ * or a click outside it. Ctrl+Enter starts from any field.
  *
  * WHY a modal: the folder browser needs more room than a popover by the "+".
- * WHY the first directory ends with "/": the list then shows what is in it.
+ * WHY a click outside does not close it while the task has text: one wrong
+ * click would lose the text.
+ * WHY no Start while the name field of a new folder is open: claude would
+ * start in the folder around it.
  *
  * @param toolId    - Current tool
  * @param onStarted - Gets what started and its tmux session name
@@ -134,21 +180,32 @@ export function NewAgentDialog({
   const [chosen, setChosen] = useState('')
   const profile = chosen || defaultProfile(profiles.map((p) => p.name), selected)
   const dirs = useRecentDirs(toolId, profile)
-  // null: not typed yet, so the newest directory of the profile shows.
-  const [typed, setTyped] = useState<string | null>(null)
-  const cwd = typed ?? (dirs[0] ? folderValue(dirs[0]) : '')
+  // null: you did not move yet, so the newest directory of the profile is selected.
+  const [moved, setMoved] = useState<PickerState | null>(null)
+  const folder = moved ?? firstState(dirs[0])
+  const cwd = chosenDir(folder)
+  const taskId = useId()
+  const [model, setModel] = useState<AgentModel | ''>('')
+  const [task, setTask] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
 
+  const blocked = starting || folder.naming || !profile || !cwd
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (blocked) return
     setStarting(true)
     setError(null)
     try {
       const res = await fetch(toolUrl(toolId, kind === 'shell' ? '/shells' : '/agents'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, cwd, cols: 120, rows: 32 }),
+        body: JSON.stringify({
+          profile, cwd, cols: 120, rows: 32,
+          ...(kind === 'claude' && model && { model }),
+          ...(kind === 'claude' && task.trim() && { prompt: task }),
+        }),
       })
       const data = await res.json().catch(() => ({})) as Partial<NewAgentResponse> & { error?: string }
       if (res.ok && data.name) {
@@ -162,52 +219,59 @@ export function NewAgentDialog({
     setStarting(false)
   }
 
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+    event.currentTarget.requestSubmit()
+  }
+
   return createPortal(
     <div
       className="new-agent-backdrop"
-      onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}
+      onPointerDown={(event) => { if (event.target === event.currentTarget && !task.trim()) onClose() }}
     >
-      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit}>
+      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit} onKeyDown={onKeyDown}>
         <div className="new-agent-title">{text.title}</div>
-        <div className="new-agent-field">
-          <span className="new-agent-label">Start</span>
-          <div className="seg is-small" role="radiogroup" aria-label="Start">
-            {(Object.keys(KIND_TEXT) as NewKind[]).map((each) => (
-              <button
-                key={each}
-                type="button"
-                role="radio"
-                aria-checked={each === kind}
-                className={cn('seg-option', each === kind && 'is-active')}
-                onClick={() => setKind(each)}
-              >
-                {KIND_TEXT[each].option}
-              </button>
-            ))}
-          </div>
+        <div className="new-agent-choices">
+          <Choice
+            label="Start"
+            options={(Object.keys(KIND_TEXT) as NewKind[]).map((each) => ({ value: each, label: KIND_TEXT[each].option }))}
+            value={kind}
+            onChange={setKind}
+          />
+          <Choice
+            label="Profile"
+            options={profiles.map(({ name }) => ({ value: name, label: name }))}
+            value={profile}
+            onChange={(name) => { setChosen(name); setMoved(null) }}
+          />
+          {kind === 'claude' && <Choice label="Model" options={MODEL_OPTIONS} value={model} onChange={setModel} />}
         </div>
-        <div className="new-agent-field">
-          <span className="new-agent-label">Profile</span>
-          <div className="seg is-small" role="radiogroup" aria-label="Profile">
-            {profiles.map(({ name }) => (
-              <button
-                key={name}
-                type="button"
-                role="radio"
-                aria-checked={name === profile}
-                className={cn('seg-option', name === profile && 'is-active')}
-                onClick={() => { setChosen(name); setTyped(null) }}
-              >
-                {name}
-              </button>
-            ))}
+        <DirPicker
+          toolId={toolId}
+          state={folder}
+          recent={dirs}
+          onMove={(change) => setMoved((prev) => change(prev ?? firstState(dirs[0])))}
+        />
+        {kind === 'claude' && (
+          <div className="new-agent-field">
+            <label className="new-agent-label" htmlFor={taskId}>Task (optional)</label>
+            <textarea
+              id={taskId}
+              className="new-agent-input new-agent-task"
+              rows={3}
+              maxLength={AGENT_PROMPT_MAX_CHARS}
+              placeholder="What claude does first. Empty: it waits for you. Ctrl+Enter starts."
+              value={task}
+              autoFocus
+              onChange={(event) => setTask(event.target.value)}
+            />
           </div>
-        </div>
-        <DirPicker toolId={toolId} value={cwd} typed={typed !== null} recent={dirs} onChange={setTyped} />
+        )}
         {error && <div className="new-agent-error" role="alert">{error}</div>}
         <div className="new-agent-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn new-agent-start" disabled={starting || !profile || !cwd.trim()}>
+          <button type="submit" className="btn new-agent-start" disabled={blocked}>
             {starting ? 'Starting…' : text.start}
           </button>
         </div>
