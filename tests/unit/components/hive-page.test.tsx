@@ -3,13 +3,13 @@
 /**
  * Hive page tests
  *
- * WHY: the HUD, log and card are what you read when the 3D scene is busy. The
- * scene needs WebGL, so it is mocked; these tests check the page around it.
- * The page renders with the shell's hive feed and bottom panel, as in the app;
- * the hive log is on the page itself.
+ * WHY: the HUD and the card are what you read when the 3D scene is busy. The
+ * scene needs WebGL, so it is mocked; these tests check the page around it,
+ * and a pick of a bee is a select() on the hive feed, as the scene does.
+ * The page renders with the shell's hive feed and bottom panel, as in the app.
  */
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import claudeDefinition from '@/lib/agent-tools/claude-code/definition'
@@ -59,6 +59,11 @@ import { sinceText } from '@/components/hive/hive-model'
 import { HiveFeed, useHiveFeed } from '@/components/hive/hive-feed'
 import { ShellPanel } from '@/components/shell/shell-panel'
 
+/** A click on a bee in the 3D scene: the scene calls the feed's select. */
+function pickBee(sessionId: string) {
+  act(() => useHiveFeed.getState().select(sessionId))
+}
+
 /** The Hive page as the shell shows it: with the hive feed and the bottom panel. */
 function HiveInShell() {
   const columnRef = useRef<HTMLDivElement>(null)
@@ -106,7 +111,7 @@ describe('HivePage', () => {
     plan.profiles = []
   })
 
-  it('shows the counters, the log and the flowers', async () => {
+  it('shows the counters and the flowers', async () => {
     plan.profiles = [{ usage: { fiveHour: { percent: 40 } } }, { usage: { fiveHour: { percent: 92 } } }]
     live.agents = [agent(), agent({ sessionId: 's2', project: '/work/machosh', name: 'handle RES-95', state: 'waiting', waitingReason: 'question', workers: 0, workerAgents: [], profile: 'org' })]
     render(<HiveInShell />)
@@ -117,7 +122,6 @@ describe('HivePage', () => {
     expect(screen.getByText('workers').previousSibling?.textContent).toBe('1')
     // The plan usage is in the app header, not in the Hive counters.
     expect(screen.queryByText('5h limit')).toBeNull()
-    expect(screen.getByText('needs you: asked a question').previousSibling?.textContent).toBe('handle RES-95')
     expect(screen.getAllByText('datadog').length).toBeGreaterThan(0)
     // The legend: no Toolbox section, and no profile colors (the header profile picker shows them).
     const legend = screen.getByRole('complementary', { name: 'Hive legend' })
@@ -127,12 +131,12 @@ describe('HivePage', () => {
     expect(scene.created).toBe(1)
   })
 
-  it('opens the bee card from a log line, with a link to the replay', async () => {
+  it('opens the card of a picked bee, with a link to the replay', async () => {
     live.agents = [agent()]
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByText('went live'))
+    pickBee('s1')
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect(card.textContent).toContain('Projectagent-hive')
     expect(card.textContent).toContain('12.4k tokens of 200.0k (6%)')
@@ -148,7 +152,7 @@ describe('HivePage', () => {
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByText('went live'))
+    pickBee('s1')
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect((within(card).getByRole('button', { name: 'Terminal' }) as HTMLButtonElement).disabled).toBe(true)
     expect(within(card).getByText('Not in agenthive tmux')).toBeTruthy()
@@ -160,17 +164,17 @@ describe('HivePage', () => {
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByText('went live'))
+    pickBee('s1')
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect(within(card).getByRole('link', { name: 'Terminal' }).getAttribute('href')).toBe('/claude-code/sessions/s1?terminal=1')
     expect(within(card).queryByText('Not in agenthive tmux')).toBeNull()
   })
 
-  it('closes the bee card when you leave the Hive, and keeps the log', async () => {
+  it('closes the bee card when you leave the Hive, and keeps the events', async () => {
     live.agents = [agent()]
     render(<HiveInShell />)
     await act(async () => {})
-    fireEvent.click(screen.getByText('went live'))
+    pickBee('s1')
     expect(useHiveFeed.getState().selected).toBe('s1')
     expect(push).not.toHaveBeenCalled()
     cleanup()
@@ -179,22 +183,15 @@ describe('HivePage', () => {
     expect(useHiveFeed.getState().model.events.map((e) => e.text)).toContain('went live')
   })
 
-  it('shows the log on the stage, not in the bottom panel, and hides it with Log', async () => {
+  it('has no log of its own: the Message center shows what needs you', async () => {
     live.agents = [agent({ state: 'waiting', waitingReason: 'question' })]
     render(<HiveInShell />)
     await act(async () => {})
 
     expect(screen.getByRole('tab', { name: 'Token usage' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByRole('tab', { name: /Chat/ })).toBeNull()
-    const log = screen.getByLabelText('Hive log')
-    expect(log.closest('[role="tabpanel"]')).toBeNull()
-    expect(log.closest('.hive-stage')).not.toBeNull()
-
-    const toggle = screen.getByRole('button', { name: 'Log' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(toggle)
     expect(screen.queryByLabelText('Hive log')).toBeNull()
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Log' })).toBeNull()
   })
 
   it('says all bees are home when no session is live', async () => {

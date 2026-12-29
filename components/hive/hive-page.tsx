@@ -24,7 +24,6 @@ import {
   weatherFor,
   type BeeView,
   type HiveCounts,
-  type HiveEvent,
 } from './hive-model'
 import { serverToken, STATE_LEGEND } from './hive-palette'
 
@@ -63,9 +62,10 @@ function stateText(view: BeeView): string {
 }
 
 /**
- * The Hive: live sessions as bees on a honeycomb, with a HUD, a legend, the
- * hive log and a bee card. A log line opens the card of its bee. The bottom
- * panel (token usage, top models and projects) is in the shell, below every page.
+ * The Hive: live sessions as bees on a honeycomb, with a HUD, a legend and a
+ * bee card. A click on a bee opens its card. The bottom panel (token usage,
+ * top models and projects) and the Message center are in the shell.
+ * WHY no log of its own: the Message center shows what needs you, on every page.
  *
  * WHAT happens per update: the shell's hive feed (hive-feed.ts) puts each
  * /live-agents snapshot into the hive model and advances it every 250 ms;
@@ -95,7 +95,6 @@ export function HivePage() {
     () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
   const [toolboxOpen, setToolboxOpen] = useState(true)
-  const [logOpen, setLogOpen] = useState(true)
   const { seen } = useSeenSessions()
   const muted = useMutedSessions()
 
@@ -137,18 +136,11 @@ export function HivePage() {
             <button type="button" className="hive-toggle" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>Pause</button>
             <button type="button" className="hive-toggle" aria-pressed={reducedMotion} onClick={() => setReducedMotion((r) => !r)}>Reduced motion</button>
             <button type="button" className="hive-toggle" aria-expanded={toolboxOpen} onClick={() => setToolboxOpen((o) => !o)}>Legend</button>
-            <button type="button" className="hive-toggle" aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)}>Log</button>
           </div>
         </div>
 
         {toolboxOpen && (
           <HiveToolbox counts={hud.counts} servers={hud.servers} />
-        )}
-
-        {logOpen && (
-          <div className="hive-stage-log">
-            <HiveLog events={hud.events} onSelect={select} />
-          </div>
         )}
 
         {selectedBee && (
@@ -223,29 +215,8 @@ export function HiveToolbox({ counts, servers }: { counts: HiveCounts; servers: 
           </li>
         ))}
       </ul>
-      <p className="hive-toolbox-hint">Click a bee or a log line. Drag to pan, wheel to zoom.</p>
+      <p className="hive-toolbox-hint">Click a bee. Drag to pan, wheel to zoom.</p>
     </aside>
-  )
-}
-
-/**
- * The hive log: one line per event, newest at the bottom, like a game chat.
- * It shows every kept event (LOG_LIMIT) and scrolls; it stays at the newest
- * line unless you scroll up (see .hive-log in hive.css).
- */
-export function HiveLog({ events, onSelect }: { events: HiveEvent[]; onSelect: (sessionId: string) => void }) {
-  return (
-    <div className="hive-log" aria-label="Hive log" aria-live="polite">
-      <div className="hive-log-lines">
-        {events.map((event) => (
-          <button key={event.id} type="button" className="hive-log-line" onClick={() => onSelect(event.sessionId)}>
-            <span className="hive-log-time">{new Date(event.at).toLocaleTimeString()}</span>
-            <span className="hive-log-who" title={event.who}>{event.who}</span>
-            <span className={cn('hive-log-text', `is-${event.kind}`)}>{event.text}</span>
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }
 

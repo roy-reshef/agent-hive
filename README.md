@@ -117,7 +117,7 @@ The **Reminders** tab of the bottom panel lists your reminders: the due ones fir
 
 ### Watch the hive
 
-**Hive** shows the live agents as bees over a honeycomb, one color for each profile. A bee holds the tool that it uses, flies to a flower for each MCP server, wears a crown for a loaded skill, and shows "!" when it needs you. Small bees are subagents, the honey is the context fill, and the sky follows your 5-hour plan usage. The log at the bottom lists what the agents do; a click on a line opens that bee's card.
+**Hive** shows the live agents as bees over a honeycomb, one color for each profile. A bee holds the tool that it uses, flies to a flower for each MCP server, wears a crown for a loaded skill, and shows "!" when it needs you. Small bees are subagents, the honey is the context fill, and the sky follows your 5-hour plan usage. A click on a bee opens its card.
 
 ![The Hive page: bees over a honeycomb, and flowers for the MCP servers](docs/images/hive.png)
 

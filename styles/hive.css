@@ -1,8 +1,8 @@
 /* Hive page (components/hive).
    WHAT: a 3D stage (canvas plus HTML name plates) with overlays: HUD counters
-   at the top, the toolbox legend on the right, the hive log at the bottom and
-   the bee card over it at the bottom left. The bottom panel (token usage and
-   more, resizable) is below every page (shell-frame.tsx); its styles are here too.
+   at the top, the toolbox legend on the right, and the bee card at the bottom
+   left. The bottom panel (token usage and more, resizable) is below every page
+   (shell-frame.tsx); its styles are here too.
    WHY overlays on one stage: the hive is the page, like a game screen; the
    panels float over it and keep the app's color tokens in both themes. */
 
@@ -186,24 +186,6 @@
   color: var(--muted-foreground);
 }
 
-/* Hive log on the stage (HiveLog), from the left edge to the legend.
-   WHY under the bee card (z-index 3 against 4): a log line opens the card,
-   and the card must show in full; close it to read the log again. */
-.hive-stage-log {
-  position: absolute;
-  left: 14px;
-  right: 272px;
-  bottom: 14px;
-  z-index: 3;
-  height: 150px;
-  display: flex;
-  flex-direction: column;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-inner);
-  background: color-mix(in oklch, var(--card) 90%, transparent);
-}
-
 /* A small voxel swatch in a legend row. --c is the data-driven color. */
 .hive-vox {
   flex: none;
@@ -356,74 +338,6 @@
   font-size: 13px;
   line-height: 1.5;
   text-align: center;
-  color: var(--muted-foreground);
-}
-
-/* Hive log (game chat). WHY column-reverse around one block of lines: the
-   browser then keeps the scroll at the newest line (the bottom) when lines
-   come in or the panel height changes, and few lines sit at the bottom. */
-.hive-log {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column-reverse;
-  overflow-y: auto;
-  font: 12px/1.6 var(--font-mono);
-}
-
-.hive-log-lines {
-  display: flex;
-  flex-direction: column;
-}
-
-.hive-log-line {
-  display: flex;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--foreground);
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.hive-log-time {
-  color: var(--muted-foreground);
-}
-
-.hive-log-who {
-  flex-shrink: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.hive-log-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hive-log-text.is-needs {
-  font-weight: 700;
-  color: var(--status-warning);
-}
-
-.hive-log-text.is-error {
-  color: var(--destructive);
-}
-
-.hive-log-text.is-skill {
-  color: var(--cat-lime);
-}
-
-.hive-log-text.is-live,
-.hive-log-text.is-home,
-.hive-log-text.is-replied {
   color: var(--muted-foreground);
 }
 
