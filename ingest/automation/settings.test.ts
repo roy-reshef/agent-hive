@@ -41,6 +41,28 @@ describe('AUTOMATION_SETTINGS', () => {
     for (const stage of ['sanitize', 'plan', 'code', 'review']) expect(def(`${stage}.costCap`).default, stage).toBe(false);
   });
 
+  it('shows the short values first, then the prompts, in the order the agents run', () => {
+    const keys = AUTOMATION_SETTINGS.map((each) => each.key);
+    const prompts = ['work.prompt', 'directives', 'sanitize.prompt', 'plan.prompt', 'code.prompt', 'review.prompt'];
+    expect(keys.slice(-prompts.length)).toEqual(prompts);
+    expect(AUTOMATION_SETTINGS.filter((each) => each.kind === 'prompt').map((each) => each.key)).toEqual(prompts);
+    expect(new Set(AUTOMATION_SETTINGS.slice(-prompts.length).map((each) => each.group))).toEqual(new Set(['Prompts']));
+  });
+
+  it('warns about plan mode only in the code stage', () => {
+    expect(def('code.permissionMode').warnings?.plan).toMatch(/cannot change files/);
+    expect(def('plan.permissionMode').warnings?.plan).toBeUndefined();
+  });
+
+  it('makes each setting inactive only on a valid value of a setting that exists', () => {
+    const rules = AUTOMATION_SETTINGS.filter((each) => each.inactiveWhen);
+    expect(rules.map((each) => each.key)).toEqual(expect.arrayContaining(['code.allowedTools', 'code.maxBudgetUsd']));
+    for (const each of rules) {
+      const rule = each.inactiveWhen!;
+      expect(parseAutomationValue(def(rule.key), rule.value), each.key).toEqual({ value: rule.value });
+    }
+  });
+
   it('offers bypassPermissions with a warning, and denies the secrets in every stage by default', () => {
     expect(def('code.permissionMode').choices).toContain('bypassPermissions');
     expect(def('code.permissionMode').warnings?.bypassPermissions).toMatch(/no check/);

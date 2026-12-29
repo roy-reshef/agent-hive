@@ -30,6 +30,10 @@ const SETTINGS: AutomationSetting[] = [
     key: 'code.permissionMode', group: 'Code', label: 'Permission mode', note: 'Mode.', kind: 'mode', default: 'acceptEdits',
     value: 'bypassPermissions', choices: ['acceptEdits', 'bypassPermissions'], warnings: { bypassPermissions: 'Every tool runs with no check.' },
   },
+  {
+    key: 'code.allowedTools', group: 'Code', label: 'Allowed tools', note: 'Tools.', kind: 'tools', default: 'Read', value: 'Read',
+    inactiveWhen: { key: 'code.permissionMode', value: 'bypassPermissions', reason: 'Not used: the permission mode allows all tools.' },
+  },
 ]
 
 /** A fake BFF: GET gives the profile's settings; PUT and DELETE answer `change`. */
@@ -77,6 +81,16 @@ describe('AutomationSettings', () => {
     await renderSection()
     expect(screen.getByRole('combobox', { name: 'Permission mode' })).toHaveDisplayValue('Allow all tools, no checks (bypassPermissions)')
     expect(screen.getByText('Every tool runs with no check.')).toBeInTheDocument()
+  })
+
+  it('disables the allowed tools while the stage allows all tools, and enables them after another mode', async () => {
+    stubFetch(() => ({ status: 200, body: { ...SETTINGS[4], value: 'acceptEdits' } }))
+    await renderSection()
+    expect(screen.getByRole('textbox', { name: 'Allowed tools' })).toBeDisabled()
+    expect(screen.getByText('Not used: the permission mode allows all tools.')).toBeInTheDocument()
+    await act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'Permission mode' }), { target: { value: 'acceptEdits' } }) })
+    expect(screen.getByRole('textbox', { name: 'Allowed tools' })).toBeEnabled()
+    expect(screen.queryByText('Not used: the permission mode allows all tools.')).not.toBeInTheDocument()
   })
 
   it('saves a switch at once, and shows the stored value', async () => {

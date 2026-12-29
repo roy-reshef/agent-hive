@@ -3,7 +3,7 @@
  *
  * WHAT: the text of a field from a value and the value from the text, the
  * groups in page order, the warning of a limit above its default or of a
- * risky choice, and the label of a choice.
+ * risky choice, the reason a setting has no effect, and the label of a choice.
  * WHY pure functions: the field, Save and the warning follow the same rules,
  * and a test can check them. Ingest checks every value again.
  */
@@ -62,6 +62,22 @@ export function aboveDefaultText(setting: AutomationSetting): string | null {
  */
 export function choiceWarning(setting: AutomationSetting): string | null {
   return setting.warnings?.[String(setting.value)] ?? null
+}
+
+/**
+ * The reason a setting has no effect now, or null.
+ *
+ * WHY: a value that another value makes useless (the allowed tools when a
+ * stage allows all tools, the amount when the cost cap is off) must not look
+ * like it does something, so the page disables it and says why.
+ *
+ * @param setting  - The setting
+ * @param settings - All settings of the profile, with their current values
+ */
+export function inactiveReason(setting: AutomationSetting, settings: AutomationSetting[]): string | null {
+  const rule = setting.inactiveWhen
+  if (!rule) return null
+  return settings.find((each) => each.key === rule.key)?.value === rule.value ? rule.reason : null
 }
 
 /**

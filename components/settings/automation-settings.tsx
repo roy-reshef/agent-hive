@@ -7,7 +7,8 @@
  * loop, the AgentHive directives, each stage, the limits, the approvals and
  * git. A switch or a choice saves at once; a number, a text, a prompt or a
  * tool list has Save. A changed value has "Reset to default". A limit above
- * its default, or a risky choice, shows a warning.
+ * its default, or a risky choice, shows a warning. A setting that another
+ * value makes useless is disabled, with the reason.
  * WHY a profile choice on top: each profile has its own connectors, plan
  * limits and agents, so each has its own values.
  * WHY read-only without terminal control: these values steer agents that run
@@ -18,7 +19,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { useProfileNames } from '@/lib/profiles/use-profile-names'
-import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, parseField } from '@/lib/settings/automation'
+import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, inactiveReason, parseField } from '@/lib/settings/automation'
 import { cn } from '@/lib/utils'
 import { useNewAgentsAvailable } from '@/components/terminal/new-agent'
 import type { AutomationSetting, AutomationSettings as AutomationSettingsData, AutomationValue } from '@/types/automation'
@@ -29,6 +30,8 @@ interface RowProps {
   setting: AutomationSetting
   /** True when a change cannot be saved (no terminal control) */
   readOnly: boolean
+  /** Why the setting has no effect now (another value makes it useless), or null */
+  inactive: string | null
   /** Called with the setting as ingest stored it */
   onSaved: (setting: AutomationSetting) => void
 }
@@ -37,14 +40,15 @@ interface RowProps {
  * One setting: label, note, warning and error on the left (or above, for a
  * prompt), the control, Save and "Reset to default".
  */
-function AutomationSettingRow({ toolId, profile, setting, readOnly, onSaved }: RowProps) {
+function AutomationSettingRow({ toolId, profile, setting, readOnly, inactive, onSaved }: RowProps) {
   const id = useId()
   const labelId = `${id}-label`
   const noteId = `${id}-note`
+  const inactiveId = `${id}-inactive`
   const [draft, setDraft] = useState(fieldText(setting.value))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const disabled = readOnly || saving
+  const disabled = readOnly || saving || inactive !== null
   const stacked = setting.kind === 'prompt' || setting.kind === 'tools'
   const parsed = parseField(setting, draft)
   const canSave = !disabled && parsed !== 'invalid' && parsed !== setting.value
@@ -80,7 +84,7 @@ function AutomationSettingRow({ toolId, profile, setting, readOnly, onSaved }: R
       Reset to default
     </button>
   )
-  const field = { 'aria-labelledby': labelId, 'aria-describedby': noteId, disabled }
+  const field = { 'aria-labelledby': labelId, 'aria-describedby': inactive ? `${noteId} ${inactiveId}` : noteId, disabled }
 
   let control
   switch (setting.kind) {
@@ -152,6 +156,7 @@ function AutomationSettingRow({ toolId, profile, setting, readOnly, onSaved }: R
       <div className="settings-row-text">
         <span id={labelId} className="settings-row-label">{setting.label}</span>
         <span id={noteId} className="settings-row-note">{setting.note}</span>
+        {inactive && <span id={inactiveId} className="settings-row-note">{inactive}</span>}
         {warning && <span className="settings-row-warning">{warning}</span>}
         {error && <span className="settings-row-error" role="alert">{error}</span>}
       </div>
@@ -229,6 +234,7 @@ export function AutomationSettings() {
               profile={profile}
               setting={setting}
               readOnly={!controlOn}
+              inactive={inactiveReason(setting, shown.settings)}
               onSaved={saved}
             />
           ))}

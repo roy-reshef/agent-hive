@@ -91,15 +91,15 @@ const STAGE_TEXT: Record<AutomationStage, { group: string; note: string }> = {
 };
 
 /**
- * The seven settings of one stage.
+ * The settings of one stage, without its prompt: model, permission mode, tools
+ * and cost cap.
  *
  * @param stage - The stage
  */
 function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
-  const { group, note } = STAGE_TEXT[stage];
+  const { group } = STAGE_TEXT[stage];
   const defaults = STAGE_DEFAULTS[stage];
   return [
-    { key: `${stage}.prompt`, group, label: 'Prompt', note, kind: 'prompt', default: STARTER_PROMPTS[stage] },
     {
       key: `${stage}.model`, group, label: 'Model', note: "Empty: the model of the profile's own settings.",
       kind: 'model', default: '', choices: ['', ...AGENT_MODELS],
@@ -108,12 +108,16 @@ function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
       key: `${stage}.permissionMode`, group, label: 'Permission mode',
       note: 'As --permission-mode. bypassPermissions runs every tool with no checks; only the denied tools still hold.',
       kind: 'mode', default: defaults.mode, choices: [...STAGE_PERMISSION_MODES],
-      warnings: { bypassPermissions: 'Every tool and command runs with no check. Only the denied tools still hold.' },
+      warnings: {
+        bypassPermissions: 'Every tool and command runs with no check. Only the denied tools still hold.',
+        ...(stage === 'code' && { plan: 'The code stage cannot change files in plan mode.' }),
+      },
     },
     {
       key: `${stage}.allowedTools`, group, label: 'Allowed tools',
-      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here. bypassPermissions ignores this list.',
+      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here.',
       kind: 'tools', default: defaults.allowed.join('\n'),
+      inactiveWhen: { key: `${stage}.permissionMode`, value: 'bypassPermissions', reason: 'Not used: the permission mode allows all tools.' },
     },
     {
       key: `${stage}.disallowedTools`, group, label: 'Denied tools',
@@ -126,10 +130,24 @@ function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
       kind: 'switch', default: false,
     },
     {
-      key: `${stage}.maxBudgetUsd`, group, label: 'Cost cap amount', note: 'Used only when Cost cap is on.',
+      key: `${stage}.maxBudgetUsd`, group, label: 'Cost cap amount', note: 'The stage stops at this cost.',
       kind: 'number', default: defaults.budget, min: 0.1, max: 100, unit: 'USD', guard: true,
+      inactiveWhen: { key: `${stage}.costCap`, value: false, reason: 'Not used: Cost cap is off.' },
     },
   ];
+}
+
+/**
+ * The prompt of one stage, under the heading "Prompts".
+ *
+ * WHY apart from the other settings of the stage: a prompt is long, so the
+ * page shows the prompts last, one after the other.
+ *
+ * @param stage - The stage
+ */
+function stagePrompt(stage: AutomationStage): AutomationSettingDef {
+  const { group, note } = STAGE_TEXT[stage];
+  return { key: `${stage}.prompt`, group: 'Prompts', label: group, note, kind: 'prompt', default: STARTER_PROMPTS[stage] };
 }
 
 /**
@@ -151,7 +169,11 @@ function checkFolder(text: string): string | null {
   return text.startsWith('/') || text.startsWith('~/') ? null : 'Enter a full path, such as ~/.agenthive/worktrees';
 }
 
-/** Every automation setting, in the order the settings page shows them. */
+/**
+ * Every automation setting, in the order the settings page shows them: the
+ * short values first, then the prompts, one after the other, in the order the
+ * agents run.
+ */
 export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   {
     key: 'enabled', group: 'Loop', label: 'Automation',
@@ -166,16 +188,6 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   {
     key: 'work.intervalMinutes', group: 'Loop', label: 'Work agent interval', note: 'Time between two runs of the work agent.',
     kind: 'number', default: 10, min: 1, max: 1440, unit: 'min', integer: true,
-  },
-  {
-    key: 'work.prompt', group: 'Loop', label: 'Work agent prompt',
-    note: 'Where to look for work, and which items to take. The work agent uses the connectors and the permission rules of this profile. AgentHive does no filtering of its own: it only skips an item id that it already has. It answers with a list of items, each with an id, a title, a link and details.',
-    kind: 'prompt', default: '',
-  },
-  {
-    key: 'directives', group: 'All stages', label: 'AgentHive directives',
-    note: 'Added to the system prompt of every stage (--append-system-prompt).',
-    kind: 'prompt', default: STARTER_DIRECTIVES,
   },
   ...AUTOMATION_STAGES.flatMap(stageSettings),
   {
@@ -210,6 +222,17 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
     note: 'Each work item gets its own git worktree in a folder here.',
     kind: 'text', default: '~/.agenthive/worktrees', check: checkFolder,
   },
+  {
+    key: 'work.prompt', group: 'Prompts', label: 'Work agent',
+    note: 'Where to look for work, and which items to take. The work agent uses the connectors and the permission rules of this profile. AgentHive does no filtering of its own: it only skips an item id that it already has. It answers with a list of items, each with an id, a title, a link and details.',
+    kind: 'prompt', default: '',
+  },
+  {
+    key: 'directives', group: 'Prompts', label: 'AgentHive directives',
+    note: 'Added to the system prompt of every stage (--append-system-prompt).',
+    kind: 'prompt', default: STARTER_DIRECTIVES,
+  },
+  ...AUTOMATION_STAGES.map(stagePrompt),
 ];
 
 const BY_KEY = new Map(AUTOMATION_SETTINGS.map((def) => [def.key, def]));

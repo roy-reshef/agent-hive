@@ -50,6 +50,11 @@ export interface AutomationSetting {
   choices?: string[]
   /** A mode: the warning the page shows while a choice is the value, by choice */
   warnings?: Record<string, string>
+  /**
+   * The setting has no effect while the setting `key` has `value`. The page
+   * then disables it and shows `reason`.
+   */
+  inactiveWhen?: { key: string; value: AutomationValue; reason: string }
 }
 
 /** The answer of GET .../automation/settings/:profile. */

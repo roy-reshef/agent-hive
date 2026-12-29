@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationSetting } from '@/types/automation'
-import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, parseField } from './automation'
+import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, inactiveReason, parseField } from './automation'
 
 const setting = (over: Partial<AutomationSetting>): AutomationSetting => ({
   key: 'k', group: 'G', label: 'L', note: '', kind: 'number', default: 2, value: 2, ...over,
@@ -38,6 +38,16 @@ describe('choiceWarning', () => {
     expect(choiceWarning(mode('bypassPermissions'))).toBe('No checks.')
     expect(choiceWarning(mode('dontAsk'))).toBeNull()
     expect(choiceWarning(setting({ value: 3 }))).toBeNull()
+  })
+})
+
+describe('inactiveReason', () => {
+  it('gives the reason only while the other setting has the value', () => {
+    const amount = setting({ key: 'code.maxBudgetUsd', inactiveWhen: { key: 'code.costCap', value: false, reason: 'Cost cap is off.' } })
+    const capOff = setting({ key: 'code.costCap', kind: 'switch', default: false, value: false })
+    expect(inactiveReason(amount, [capOff, amount])).toBe('Cost cap is off.')
+    expect(inactiveReason(amount, [{ ...capOff, value: true }, amount])).toBeNull()
+    expect(inactiveReason(capOff, [capOff, amount])).toBeNull()
   })
 })
 
