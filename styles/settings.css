@@ -89,6 +89,50 @@
   color: var(--muted-foreground);
 }
 
+/* Agents section of Automation: one part for each agent that you open and close.
+   WHY <details>: the browser keeps it open or closed with no React state, and
+   the keyboard opens it. The rows sit in from the chevron. */
+.settings-agent {
+  border-top: 1px solid var(--line-soft);
+}
+
+.settings-agent-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-agent-title::-webkit-details-marker {
+  display: none;
+}
+
+.settings-agent-title .settings-row-warning {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.settings-agent-chevron {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  transition: transform 150ms;
+}
+
+.settings-agent[open] > .settings-agent-title .settings-agent-chevron {
+  transform: rotate(90deg);
+}
+
+.settings-agent > .settings-row {
+  padding-left: 22px;
+}
+
 /* One setting: label and note on the left, the control on the right.
    WHY wrap: in a narrow card a wide control (the wait choices) goes below the text. */
 .settings-row {

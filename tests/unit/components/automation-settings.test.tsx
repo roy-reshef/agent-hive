@@ -23,15 +23,15 @@ import { AutomationSettings } from '@/components/settings/automation-settings'
 
 const SETTINGS: AutomationSetting[] = [
   { key: 'enabled', group: 'Loop', label: 'Automation', note: 'Run it.', kind: 'switch', default: false, value: false },
-  { key: 'work.prompt', group: 'Loop', label: 'Work agent prompt', note: 'Where.', kind: 'prompt', default: '', value: 'Look at X' },
-  { key: 'plan.model', group: 'Plan', label: 'Model', note: 'Model.', kind: 'model', default: '', value: '', choices: ['', 'haiku'] },
+  { key: 'work.prompt', group: 'Work agent', label: 'Prompt', note: 'Where.', kind: 'prompt', default: '', value: 'Look at X', agent: true },
+  { key: 'plan.model', group: 'Plan', label: 'Model', note: 'Model.', kind: 'model', default: '', value: '', choices: ['', 'haiku'], agent: true },
   { key: 'limits.pipelines', group: 'Limits', label: 'Pipelines at once', note: 'Max.', kind: 'number', default: 2, value: 4, min: 1, max: 10, guard: true },
   {
-    key: 'code.permissionMode', group: 'Code', label: 'Permission mode', note: 'Mode.', kind: 'mode', default: 'acceptEdits',
+    key: 'code.permissionMode', group: 'Code', label: 'Permission mode', note: 'Mode.', kind: 'mode', default: 'acceptEdits', agent: true,
     value: 'bypassPermissions', choices: ['acceptEdits', 'bypassPermissions'], warnings: { bypassPermissions: 'Every tool runs with no check.' },
   },
   {
-    key: 'code.allowedTools', group: 'Code', label: 'Allowed tools', note: 'Tools.', kind: 'tools', default: 'Read', value: 'Read',
+    key: 'code.allowedTools', group: 'Code', label: 'Allowed tools', note: 'Tools.', kind: 'tools', default: 'Read', value: 'Read', agent: true,
     inactiveWhen: { key: 'code.permissionMode', value: 'bypassPermissions', reason: 'Not used: the permission mode allows all tools.' },
   },
 ]
@@ -68,12 +68,25 @@ describe('AutomationSettings', () => {
     stubFetch(() => ({ status: 200, body: {} }))
     await renderSection()
     expect(screen.getByRole('button', { name: 'personal', pressed: true })).toBeInTheDocument()
-    for (const group of ['Loop', 'Plan', 'Limits']) expect(screen.getByRole('heading', { name: group })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Work agent prompt' })).toHaveValue('Look at X')
+    for (const group of ['Loop', 'Limits', 'Agents']) expect(screen.getByRole('heading', { name: group })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue('Look at X')
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue("Profile's model")
     expect(screen.getByRole('textbox', { name: 'Pipelines at once' })).toHaveValue('4')
     expect(screen.getByText('Above the default of 2')).toBeInTheDocument()
     expect(screen.queryByText(/only with terminal control/)).not.toBeInTheDocument()
+  })
+
+  it('shows the agents last, each closed, with the count of its warnings on its title, and opens one on a click', async () => {
+    stubFetch(() => ({ status: 200, body: {} }))
+    await renderSection()
+    const agents = within(screen.getByRole('region', { name: 'Agents' }))
+    const parts = [...document.querySelectorAll('details.settings-agent')] as HTMLDetailsElement[]
+    expect(parts.map((part) => part.querySelector('summary')?.textContent)).toEqual(['Work agent', 'Plan', 'Code1 warning'])
+    expect(parts.every((part) => !part.open)).toBe(true)
+    expect(agents.getByRole('textbox', { name: 'Prompt' }).closest('details')).toBe(parts[0])
+    expect(document.querySelectorAll('section')[2]).toBe(screen.getByRole('region', { name: 'Agents' }))
+    await act(async () => { fireEvent.click(agents.getByText('Plan')) })
+    expect(parts[1].open).toBe(true)
   })
 
   it('shows the label and the warning of the choice that allows all tools', async () => {
@@ -141,7 +154,7 @@ describe('AutomationSettings', () => {
     await renderSection()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'work' })) })
     expect(screen.getByRole('button', { name: 'work', pressed: true })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Plan' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Agents' })).not.toBeInTheDocument()
   })
 
   it('is read-only without terminal control', async () => {
@@ -150,7 +163,7 @@ describe('AutomationSettings', () => {
     await renderSection()
     expect(screen.getByText(/only with terminal control/)).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Automation' })).toBeDisabled()
-    expect(screen.getByRole('textbox', { name: 'Work agent prompt' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled()
   })
 })

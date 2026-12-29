@@ -2,8 +2,9 @@
  * Automation settings rules of the settings page.
  *
  * WHAT: the text of a field from a value and the value from the text, the
- * groups in page order, the warning of a limit above its default or of a
- * risky choice, the reason a setting has no effect, and the label of a choice.
+ * groups in page order and the agents apart, the warning of a limit above its
+ * default or of a risky choice, the reason a setting has no effect, and the
+ * label of a choice.
  * WHY pure functions: the field, Save and the warning follow the same rules,
  * and a test can check them. Ingest checks every value again.
  */
@@ -81,6 +82,21 @@ export function inactiveReason(setting: AutomationSetting, settings: AutomationS
 }
 
 /**
+ * The warning a row shows, or null.
+ *
+ * WHAT: the warning of a risky choice, else the warning of a limit above its
+ * default. WHY none on a setting that has no effect now: a warning about a
+ * value that is not used is noise.
+ *
+ * @param setting  - The setting
+ * @param settings - All settings of the profile, with their current values
+ */
+export function rowWarning(setting: AutomationSetting, settings: AutomationSetting[]): string | null {
+  if (inactiveReason(setting, settings)) return null
+  return choiceWarning(setting) ?? aboveDefaultText(setting)
+}
+
+/**
  * The settings in groups, in the order they come.
  *
  * @param settings - The settings, in page order
@@ -93,6 +109,24 @@ export function groupSettings(settings: AutomationSetting[]): { group: string; s
     else groups.push({ group: setting.group, settings: [setting] })
   }
   return groups
+}
+
+/**
+ * The page in two parts: the groups of the whole factory, then the groups of
+ * the agents.
+ *
+ * WHY: the page shows the agents last, each in a part you open and close.
+ *
+ * @param settings - The settings, in page order
+ */
+export function splitSettings(settings: AutomationSetting[]): {
+  factory: { group: string; settings: AutomationSetting[] }[]
+  agents: { group: string; settings: AutomationSetting[] }[]
+} {
+  return {
+    factory: groupSettings(settings.filter((setting) => !setting.agent)),
+    agents: groupSettings(settings.filter((setting) => setting.agent)),
+  }
 }
 
 /**

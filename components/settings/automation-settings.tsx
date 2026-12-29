@@ -3,12 +3,16 @@
 /**
  * Automation section of the settings page.
  *
- * WHAT: every value of the software factory of one profile, in groups: the
- * loop, the AgentHive directives, each stage, the limits, the approvals and
- * git. A switch or a choice saves at once; a number, a text, a prompt or a
+ * WHAT: every value of the software factory of one profile: the loop, the
+ * limits, the approvals and git, then the Agents section with one part for
+ * each agent (the work agent, the text all stages share, and each stage), with
+ * all its settings and its prompt last. A switch or a choice saves at once; a number, a text, a prompt or a
  * tool list has Save. A changed value has "Reset to default". A limit above
  * its default, or a risky choice, shows a warning. A setting that another
  * value makes useless is disabled, with the reason.
+ * WHY each agent in a part you open and close: an agent has six or seven
+ * settings and a long prompt, so the page stays short; the title of a closed
+ * part counts its warnings.
  * WHY a profile choice on top: each profile has its own connectors, plan
  * limits and agents, so each has its own values.
  * WHY read-only without terminal control: these values steer agents that run
@@ -16,10 +20,11 @@
  */
 
 import { useCallback, useEffect, useId, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { useProfileNames } from '@/lib/profiles/use-profile-names'
-import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, inactiveReason, parseField } from '@/lib/settings/automation'
+import { choiceLabel, fieldText, inactiveReason, parseField, rowWarning, splitSettings } from '@/lib/settings/automation'
 import { cn } from '@/lib/utils'
 import { useNewAgentsAvailable } from '@/components/terminal/new-agent'
 import type { AutomationSetting, AutomationSettings as AutomationSettingsData, AutomationValue } from '@/types/automation'
@@ -32,6 +37,8 @@ interface RowProps {
   readOnly: boolean
   /** Why the setting has no effect now (another value makes it useless), or null */
   inactive: string | null
+  /** The warning the row shows, or null */
+  warning: string | null
   /** Called with the setting as ingest stored it */
   onSaved: (setting: AutomationSetting) => void
 }
@@ -40,7 +47,7 @@ interface RowProps {
  * One setting: label, note, warning and error on the left (or above, for a
  * prompt), the control, Save and "Reset to default".
  */
-function AutomationSettingRow({ toolId, profile, setting, readOnly, inactive, onSaved }: RowProps) {
+function AutomationSettingRow({ toolId, profile, setting, readOnly, inactive, warning, onSaved }: RowProps) {
   const id = useId()
   const labelId = `${id}-label`
   const noteId = `${id}-note`
@@ -52,7 +59,6 @@ function AutomationSettingRow({ toolId, profile, setting, readOnly, inactive, on
   const stacked = setting.kind === 'prompt' || setting.kind === 'tools'
   const parsed = parseField(setting, draft)
   const canSave = !disabled && parsed !== 'invalid' && parsed !== setting.value
-  const warning = choiceWarning(setting) ?? aboveDefaultText(setting)
 
   const send = async (method: 'PUT' | 'DELETE', value?: AutomationValue) => {
     setSaving(true)
@@ -195,6 +201,20 @@ export function AutomationSettings() {
   }, [])
 
   const shown = data?.profile === profile ? data : null
+  const parts = shown ? splitSettings(shown.settings) : null
+  const row = (setting: AutomationSetting, all: AutomationSetting[]) => (
+    // The key holds the value, so the field shows the stored value after a save or a reset.
+    <AutomationSettingRow
+      key={`${profile}:${setting.key}:${fieldText(setting.value)}`}
+      toolId={toolId}
+      profile={profile}
+      setting={setting}
+      readOnly={!controlOn}
+      inactive={inactiveReason(setting, all)}
+      warning={rowWarning(setting, all)}
+      onSaved={saved}
+    />
+  )
   return (
     <>
       <h2 className="settings-panel-title">Automation</h2>
@@ -223,23 +243,32 @@ export function AutomationSettings() {
         </div>
       )}
       {loadError && <p className="settings-row-error" role="alert">The automation settings did not load.</p>}
-      {shown && groupSettings(shown.settings).map(({ group, settings }) => (
+      {shown && parts && parts.factory.map(({ group, settings }) => (
         <section key={group} aria-label={group}>
           <h3 className="settings-group-title">{group}</h3>
-          {settings.map((setting) => (
-            // The key holds the value, so the field shows the stored value after a save or a reset.
-            <AutomationSettingRow
-              key={`${profile}:${setting.key}:${fieldText(setting.value)}`}
-              toolId={toolId}
-              profile={profile}
-              setting={setting}
-              readOnly={!controlOn}
-              inactive={inactiveReason(setting, shown.settings)}
-              onSaved={saved}
-            />
-          ))}
+          {settings.map((setting) => row(setting, shown.settings))}
         </section>
       ))}
+      {shown && parts && parts.agents.length > 0 && (
+        <section aria-label="Agents">
+          <h3 className="settings-group-title">Agents</h3>
+          {parts.agents.map(({ group, settings }) => {
+            const warnings = settings.filter((setting) => rowWarning(setting, shown.settings)).length
+            return (
+              <details key={`${profile}:${group}`} className="settings-agent">
+                <summary className="settings-agent-title">
+                  <ChevronRight className="settings-agent-chevron" aria-hidden="true" />
+                  <span>{group}</span>
+                  {warnings > 0 && (
+                    <span className="settings-row-warning">{warnings === 1 ? '1 warning' : `${warnings} warnings`}</span>
+                  )}
+                </summary>
+                {settings.map((setting) => row(setting, shown.settings))}
+              </details>
+            )
+          })}
+        </section>
+      )}
     </>
   )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationSetting } from '@/types/automation'
-import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, inactiveReason, parseField } from './automation'
+import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, inactiveReason, parseField, rowWarning, splitSettings } from './automation'
 
 const setting = (over: Partial<AutomationSetting>): AutomationSetting => ({
   key: 'k', group: 'G', label: 'L', note: '', kind: 'number', default: 2, value: 2, ...over,
@@ -48,6 +48,30 @@ describe('inactiveReason', () => {
     expect(inactiveReason(amount, [capOff, amount])).toBe('Cost cap is off.')
     expect(inactiveReason(amount, [{ ...capOff, value: true }, amount])).toBeNull()
     expect(inactiveReason(capOff, [capOff, amount])).toBeNull()
+  })
+})
+
+describe('rowWarning', () => {
+  it('gives the choice warning, else the limit warning, and none while the setting has no effect', () => {
+    const cap = setting({ key: 'code.costCap', kind: 'switch', default: false, value: false })
+    const amount = setting({ key: 'code.maxBudgetUsd', guard: true, value: 30, inactiveWhen: { key: 'code.costCap', value: false, reason: 'Off.' } })
+    const mode = setting({ key: 'code.permissionMode', kind: 'mode', default: 'dontAsk', value: 'bypassPermissions', warnings: { bypassPermissions: 'No checks.' } })
+    expect(rowWarning(amount, [cap, amount])).toBeNull()
+    expect(rowWarning(amount, [{ ...cap, value: true }, amount])).toBe('Above the default of 2')
+    expect(rowWarning(mode, [mode])).toBe('No checks.')
+  })
+})
+
+describe('splitSettings', () => {
+  it('puts the agents apart, each agent as one group, in page order', () => {
+    const parts = splitSettings([
+      setting({ key: 'enabled', group: 'Loop' }),
+      setting({ key: 'work.prompt', group: 'Work agent', agent: true }),
+      setting({ key: 'git.branchPattern', group: 'Git' }),
+      setting({ key: 'plan.model', group: 'Plan', agent: true }),
+    ])
+    expect(parts.factory.map((each) => each.group)).toEqual(['Loop', 'Git'])
+    expect(parts.agents.map((each) => [each.group, each.settings.map((s) => s.key)])).toEqual([['Work agent', ['work.prompt']], ['Plan', ['plan.model']]])
   })
 })
 

@@ -55,6 +55,11 @@ export interface AutomationSetting {
    * then disables it and shows `reason`.
    */
   inactiveWhen?: { key: string; value: AutomationValue; reason: string }
+  /**
+   * True: the group is one agent, or the text that the stage agents share.
+   * The page shows it as a part you open and close, in the Agents section.
+   */
+  agent?: boolean
 }
 
 /** The answer of GET .../automation/settings/:profile. */
