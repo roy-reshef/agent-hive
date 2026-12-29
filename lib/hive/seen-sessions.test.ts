@@ -50,6 +50,25 @@ describe('useSeenSessions', () => {
     expect(result.current.seen).toEqual({ a: 1, b: 1_000 })
     expect(JSON.parse(window.localStorage.getItem(SEEN_STORAGE_KEY) ?? '{}')).toEqual({ a: 1, b: 1_000 })
   })
+
+  it('gives a mark to every reader at once, such as the left nav and the Message center', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(2_000)
+    const nav = renderHook(() => useSeenSessions())
+    const center = renderHook(() => useSeenSessions())
+    act(() => nav.result.current.markSeen('s1'))
+    expect(center.result.current.seen).toEqual({ s1: 2_000 })
+  })
+
+  it('reads a mark that another dashboard tab stored', () => {
+    const { result } = renderHook(() => useSeenSessions())
+    expect(result.current.seen).toEqual({})
+    act(() => {
+      window.localStorage.setItem(SEEN_STORAGE_KEY, '{"s2":5}')
+      window.dispatchEvent(new StorageEvent('storage', { key: SEEN_STORAGE_KEY }))
+    })
+    expect(result.current.seen).toEqual({ s2: 5 })
+  })
 })
 
 describe('pageAttended', () => {

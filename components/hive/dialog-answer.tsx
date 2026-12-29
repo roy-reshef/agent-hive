@@ -3,7 +3,7 @@
 /**
  * Dialog answer: the permission prompt or question of one agent, with a
  * button for each option and a field for your own text. It shows on the
- * agent's Missions card and in the Chat tab of the bottom panel.
+ * agent's Missions card and in the Message center.
  *
  * WHAT: a press on an option sends its number key. Send sends your text with
  * the text option ("Type something." of a question, "No" of a permission

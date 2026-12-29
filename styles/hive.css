@@ -1,8 +1,8 @@
 /* Hive page (components/hive).
    WHAT: a 3D stage (canvas plus HTML name plates) with overlays: HUD counters
-   at the top, the toolbox legend on the right and the bee card at the bottom
-   left. The bottom panel (token usage and the hive log, resizable) is below
-   every page (shell-frame.tsx); its styles are here too.
+   at the top, the toolbox legend on the right, the hive log at the bottom and
+   the bee card over it at the bottom left. The bottom panel (token usage and
+   more, resizable) is below every page (shell-frame.tsx); its styles are here too.
    WHY overlays on one stage: the hive is the page, like a game screen; the
    panels float over it and keep the app's color tokens in both themes. */
 
@@ -186,6 +186,24 @@
   color: var(--muted-foreground);
 }
 
+/* Hive log on the stage (HiveLog), from the left edge to the legend.
+   WHY under the bee card (z-index 3 against 4): a log line opens the card,
+   and the card must show in full; close it to read the log again. */
+.hive-stage-log {
+  position: absolute;
+  left: 14px;
+  right: 272px;
+  bottom: 14px;
+  z-index: 3;
+  height: 150px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  background: color-mix(in oklch, var(--card) 90%, transparent);
+}
+
 /* A small voxel swatch in a legend row. --c is the data-driven color. */
 .hive-vox {
   flex: none;
@@ -288,7 +306,7 @@
   color: var(--foreground);
 }
 
-/* Count of unread "needs you" lines on the Chat tab, amber like the HUD. */
+/* Count on a tab that needs you (due reminders), amber like the HUD. */
 .hive-panel-badge {
   min-width: 16px;
   padding: 0 5px;
@@ -407,88 +425,6 @@
 .hive-log-text.is-home,
 .hive-log-text.is-replied {
   color: var(--muted-foreground);
-}
-
-/* Chat tab (components/hive/chat-tab.tsx): while an agent waits for your
-   answer, the "Waiting for you" cards at the left and the log at the right.
-   The cards are up to 3 in a row (--waiting-columns, from the count, so one
-   card does not take the width of three), and more go to rows below.
-   WHY at the left: the panel is 200 px high by default, and a strip above
-   the log would leave no room for the log. WHY at most 75% wide: the log
-   keeps a quarter of the panel; the cards get narrower. */
-.hive-chat {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 12px;
-}
-
-.hive-chat .hive-log {
-  min-width: 0;
-}
-
-.hive-chat-waiting {
-  flex: 0 1 auto;
-  max-width: 75%;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(var(--waiting-columns, 1), minmax(0, 440px));
-  align-content: start;
-  align-items: start;
-  gap: 8px;
-  padding-right: 12px;
-  overflow-y: auto;
-  border-right: 1px solid var(--border);
-}
-
-.hive-chat-title {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted-foreground);
-}
-
-.hive-chat-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  background: var(--card);
-  border: 1px solid color-mix(in oklch, var(--agent-needs-you) 45%, var(--border));
-  border-radius: var(--r-inner);
-}
-
-.hive-chat-who {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-}
-
-.hive-chat-name {
-  overflow: hidden;
-  font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.hive-chat-reason {
-  flex-shrink: 0;
-  font-weight: 600;
-  color: var(--agent-needs-you);
-}
-
-.hive-chat-wait {
-  flex-shrink: 0;
-  margin-left: auto;
-  color: var(--muted-foreground);
-}
-
-/* WHY five lines: the panel is low, and the buttons must stay in view; the text scrolls. */
-.hive-chat-item .dialog-answer-text {
-  max-height: 7.25em;
 }
 
 /* Jobs tab (components/hive/jobs-tab.tsx): one table row per background job,

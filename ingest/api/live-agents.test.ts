@@ -167,6 +167,38 @@ describe('listLiveAgents', () => {
     }
   });
 
+  it('gives a waiting agent the last sentences of its reply in this turn, and a working one none', () => {
+    const db = getDatabase();
+    db.prepare(`INSERT INTO sessions (id, source, project, name, status, file_path, ended_at, relationship_type)
+      VALUES (?, 'claude-code', '/work/reply', ?, 'active', ?, ?, 'root')`)
+      .run('replied', 'replied', '/home/u/.claude-personal/projects/-work-reply/replied.jsonl', minutesAgo(1));
+    db.prepare(`INSERT INTO sessions (id, source, project, name, status, file_path, ended_at, relationship_type)
+      VALUES (?, 'claude-code', '/work/reply', ?, 'active', ?, ?, 'root')`)
+      .run('silent', 'silent', '/home/u/.claude-personal/projects/-work-reply/silent.jsonl', minutesAgo(1));
+    const message = db.prepare(`INSERT INTO messages (id, session_id, ordinal, role, content, timestamp, is_real_user_input)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    message.run('r-0', 'replied', 0, 'user', 'check it', minutesAgo(3), 1);
+    message.run('r-1', 'replied', 1, 'assistant', '', minutesAgo(2), 0);
+    message.run('r-2', 'replied', 2, 'assistant', 'Line one. Line two.\n\n- Line three! Line four?', minutesAgo(1), 0);
+    // An earlier turn has text, this turn has none: no reply to show.
+    message.run('s-0', 'silent', 0, 'user', 'first', minutesAgo(5), 1);
+    message.run('s-1', 'silent', 1, 'assistant', 'Old answer.', minutesAgo(4), 0);
+    message.run('s-2', 'silent', 2, 'user', 'second', minutesAgo(3), 1);
+    message.run('s-3', 'silent', 3, 'assistant', '  ', minutesAgo(1), 0);
+    try {
+      const result = listLiveAgents(db, NOW);
+      if (result === 'unknown') throw new Error('unexpected');
+      const byId = (id: string) => result.agents.find((a) => a.sessionId === id);
+      expect(byId('replied')).toMatchObject({ state: 'waiting', lastReply: 'Line two.\nLine three! Line four?' });
+      expect(byId('silent')?.state).toBe('waiting');
+      expect(byId('silent')?.lastReply).toBeUndefined();
+      expect(byId('busy')?.lastReply).toBeUndefined();
+    } finally {
+      db.prepare("DELETE FROM messages WHERE session_id IN ('replied', 'silent')").run();
+      db.prepare("DELETE FROM sessions WHERE id IN ('replied', 'silent')").run();
+    }
+  });
+
   it('drops jobs and wake-ups from before the claude process started', () => {
     const result = listLiveAgents(getDatabase(), NOW, 'org', paneMap(['org-1'], NOW - 60_000));
     if (result === 'unknown') throw new Error('unexpected');

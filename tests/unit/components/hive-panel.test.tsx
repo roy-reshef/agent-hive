@@ -4,8 +4,8 @@
  * Hive panel tests
  *
  * WHY: the bottom panel must keep its height inside the limits, remember it
- * and the tab, open on Token usage, hide without losing its tabs, and still
- * tell you about "needs you" lines while the chat is hidden.
+ * and the tab, open on Token usage, hide without losing its tabs, and show
+ * the counts of running jobs and due reminders.
  */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -19,12 +19,8 @@ import {
   PANEL_MIN_PX,
   PANEL_TAB_STORAGE_KEY,
   parsePanelTab,
-  unreadNeeds,
 } from '@/components/hive/hive-panel'
-import type { HiveEvent } from '@/components/hive/hive-model'
 import { useViewActive } from '@/lib/agent-tools/client/view-active'
-
-const event = (id: number, kind: HiveEvent['kind']): HiveEvent => ({ id, at: 0, sessionId: 's1', who: 'bee', kind, text: kind })
 
 describe('clampPanelHeight', () => {
   it('keeps the height between the minimum and 60% of the column', () => {
@@ -39,21 +35,13 @@ describe('clampPanelHeight', () => {
   })
 })
 
-describe('unreadNeeds', () => {
-  it('counts only the "needs you" lines after the last seen line', () => {
-    const events = [event(1, 'needs'), event(2, 'tool'), event(3, 'needs'), event(4, 'needs'), event(5, 'home')]
-    expect(unreadNeeds(events, 0)).toBe(3)
-    expect(unreadNeeds(events, 3)).toBe(1)
-    expect(unreadNeeds(events, 5)).toBe(0)
-  })
-})
-
 describe('parsePanelTab', () => {
   it('accepts the tab ids and nothing else', () => {
     expect(parsePanelTab('usage')).toBe('usage')
     expect(parsePanelTab('rankings')).toBe('rankings')
     expect(parsePanelTab('metrics')).toBe('metrics')
-    expect(parsePanelTab('chat')).toBe('chat')
+    // The Chat tab moved to the Message center: a saved "chat" opens Token usage.
+    expect(parsePanelTab('chat')).toBeNull()
     expect(parsePanelTab('jobs')).toBe('jobs')
     expect(parsePanelTab('reminders')).toBe('reminders')
     expect(parsePanelTab('log')).toBeNull()
@@ -62,17 +50,15 @@ describe('parsePanelTab', () => {
 })
 
 /** The panel in a column 800 px high. */
-function Harness({ events, open = true, jobCount = 0 }: { events: HiveEvent[]; open?: boolean; jobCount?: number }) {
+function Harness({ open = true, jobCount = 0 }: { open?: boolean; jobCount?: number }) {
   const columnRef = useRef<HTMLDivElement>(null)
   return (
     <div ref={columnRef} data-testid="column">
       <HivePanel
         open={open}
         containerRef={columnRef}
-        events={events}
         usage={<p>usage chart</p>}
         rankings={<p>top lists</p>}
-        chat={<p>chat lines</p>}
         jobs={<p>job rows</p>}
         jobCount={jobCount}
       />
@@ -80,8 +66,8 @@ function Harness({ events, open = true, jobCount = 0 }: { events: HiveEvent[]; o
   )
 }
 
-function renderPanel(events: HiveEvent[] = [], open = true, jobCount = 0) {
-  const view = render(<Harness events={events} open={open} jobCount={jobCount} />)
+function renderPanel(open = true, jobCount = 0) {
+  const view = render(<Harness open={open} jobCount={jobCount} />)
   Object.defineProperty(screen.getByTestId('column'), 'clientHeight', { configurable: true, value: 800 })
   return view
 }
@@ -103,12 +89,12 @@ describe('HivePanel', () => {
       const columnRef = useRef<HTMLDivElement>(null)
       return (
         <div ref={columnRef}>
-          <HivePanel open containerRef={columnRef} events={[]} usage={<p>usage chart</p>} rankings={<p>top lists</p>} chat={<p>chat lines</p>} />
+          <HivePanel open containerRef={columnRef} usage={<p>usage chart</p>} rankings={<p>top lists</p>} />
         </div>
       )
     }
     render(<NoJobs />)
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Chat'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects'])
     expect(screen.getByRole('tabpanel').textContent).toBe('usage chart')
   })
 
@@ -117,12 +103,12 @@ describe('HivePanel', () => {
       const columnRef = useRef<HTMLDivElement>(null)
       return (
         <div ref={columnRef}>
-          <HivePanel open containerRef={columnRef} events={[]} usage={<p>usage chart</p>} rankings={<p>top lists</p>} metrics={<p>metric rows</p>} chat={<p>chat lines</p>} />
+          <HivePanel open containerRef={columnRef} usage={<p>usage chart</p>} rankings={<p>top lists</p>} metrics={<p>metric rows</p>} />
         </div>
       )
     }
     render(<WithMetrics />)
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Metrics', 'Chat'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Metrics'])
     fireEvent.click(screen.getByRole('tab', { name: 'Metrics' }))
     expect(screen.getByRole('tabpanel').textContent).toBe('metric rows')
   })
@@ -135,10 +121,8 @@ describe('HivePanel', () => {
           <HivePanel
             open={open}
             containerRef={columnRef}
-            events={[]}
             usage={<ActiveProbe name="usage" />}
             rankings={<ActiveProbe name="rankings" />}
-            chat={<ActiveProbe name="chat" />}
             jobs={<ActiveProbe name="jobs" />}
           />
         </div>
@@ -160,7 +144,7 @@ describe('HivePanel', () => {
     const shown = () => screen.getByRole('tabpanel').textContent
 
     const tabs = screen.getAllByRole('tab')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Chat', 'Jobs'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Token usage', 'Models & projects', 'Jobs'])
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
     expect(shown()).toBe('usage chart')
 
@@ -168,16 +152,13 @@ describe('HivePanel', () => {
     expect(shown()).toBe('top lists')
 
     fireEvent.click(tabs[2])
-    expect(shown()).toBe('chat lines')
-
-    fireEvent.click(tabs[3])
     expect(shown()).toBe('job rows')
   })
 
   it('keeps every tab mounted, hiding the ones not selected, so they keep their state', () => {
     renderPanel()
 
-    expect(screen.getByText('chat lines').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true)
+    expect(screen.getByText('job rows').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true)
     expect(screen.getByText('top lists').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true)
   })
 
@@ -194,22 +175,8 @@ describe('HivePanel', () => {
     expect(handle.getAttribute('aria-valuenow')).toBe(String(PANEL_MIN_PX))
   })
 
-  it('counts unread "needs you" lines on Chat until you open it', () => {
-    const { rerender } = renderPanel([event(1, 'needs'), event(2, 'tool')])
-    const chat = () => screen.getByRole('tab', { name: /Chat/ })
-    expect(chat().textContent).toBe('Chat1')
-
-    fireEvent.click(chat())
-    expect(chat().textContent).toBe('Chat')
-
-    // Back on Token usage: lines seen in the chat stay read, a new one counts.
-    fireEvent.click(screen.getByRole('tab', { name: 'Token usage' }))
-    rerender(<Harness events={[event(1, 'needs'), event(2, 'tool'), event(3, 'needs')]} />)
-    expect(chat().textContent).toBe('Chat1')
-  })
-
   it('shows the number of running jobs on Jobs, also while Jobs is open', () => {
-    const { rerender } = renderPanel([], true, 3)
+    const { rerender } = renderPanel(true, 3)
     const jobs = () => screen.getByRole('tab', { name: /Jobs/ })
     expect(jobs().textContent).toBe('Jobs3')
     expect(jobs().querySelector('.hive-panel-badge.is-count')?.getAttribute('title')).toBe('3 jobs run now')
@@ -218,7 +185,7 @@ describe('HivePanel', () => {
     expect(jobs().textContent).toBe('Jobs3')
 
     // No badge when nothing runs.
-    rerender(<Harness events={[]} jobCount={0} />)
+    rerender(<Harness jobCount={0} />)
     expect(jobs().textContent).toBe('Jobs')
   })
 
@@ -230,10 +197,8 @@ describe('HivePanel', () => {
           <HivePanel
             open
             containerRef={columnRef}
-            events={[]}
             usage={<p>usage chart</p>}
             rankings={<p>top lists</p>}
-            chat={<p>chat lines</p>}
             reminders={<p>reminder rows</p>}
             reminderCount={count}
           />
@@ -253,13 +218,13 @@ describe('HivePanel', () => {
 
   it('remembers the selected tab when the panel mounts again', () => {
     renderPanel()
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
-    expect(window.localStorage.getItem(PANEL_TAB_STORAGE_KEY)).toBe('chat')
+    fireEvent.click(screen.getByRole('tab', { name: 'Models & projects' }))
+    expect(window.localStorage.getItem(PANEL_TAB_STORAGE_KEY)).toBe('rankings')
     cleanup()
 
     renderPanel()
-    expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tabpanel').textContent).toBe('chat lines')
+    expect(screen.getByRole('tab', { name: 'Models & projects' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel').textContent).toBe('top lists')
   })
 
   it('opens on Token usage when the saved tab is not a tab id', () => {
@@ -269,11 +234,11 @@ describe('HivePanel', () => {
   })
 
   it('hides the whole panel when closed, and keeps its tabs mounted', () => {
-    renderPanel([], false)
+    renderPanel(false)
     expect(screen.getByText('usage chart').closest('section')?.hasAttribute('hidden')).toBe(true)
     expect(screen.queryByRole('tab')).toBeNull()
     expect(screen.getByText('usage chart')).toBeTruthy()
-    expect(screen.getByText('chat lines')).toBeTruthy()
+    expect(screen.getByText('job rows')).toBeTruthy()
   })
 
   it('gives the saved height to the CSS', () => {

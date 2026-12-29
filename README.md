@@ -81,6 +81,8 @@ Sessions that you start with plain `claude` show too, but the dashboard cannot t
 | Gray stop sign | You muted it |
 | Triangle | Another live agent works in the same folder, so they can overwrite each other's files |
 
+**Message center** is a panel on the right of every page. It has one card for each agent that needs you, the longest wait first: why it needs you, how long it waits, and the last 3 sentences of its reply. A question or a permission prompt has its answer buttons on the card. Under the cards are the earlier "needs you" messages. The button under the bottom panel button in the left nav opens and closes it, and shows the count while it is closed. Drag its left edge to change its width.
+
 **Desktop notifications** tell you when an agent asks a question or waits for an approval, and, when you turn that on too, when it finishes its turn. They are off until you turn them on in Settings, and they work while a dashboard tab is open. You get none for the agent whose page you look at, or when you answer within the wait time (15 s by default). A click opens the agent.
 
 **Notify** on a session page mutes one session: no notification, no red ring, no count.
@@ -89,7 +91,7 @@ Sessions that you start with plain `claude` show too, but the dashboard cannot t
 
 ### Answer from anywhere
 
-- A permission prompt or a question shows on the Missions card and in the **Chat** tab of the bottom panel, with a button for each option and a field for your own text.
+- A permission prompt or a question shows on the Missions card and in the **Message center**, with a button for each option and a field for your own text.
 - AgentHive types your answer only while the terminal still shows that same prompt.
 
 ### Reminders
@@ -115,7 +117,7 @@ The **Reminders** tab of the bottom panel lists your reminders: the due ones fir
 
 ### Watch the hive
 
-**Hive** shows the live agents as bees over a honeycomb, one color for each profile. A bee holds the tool that it uses, flies to a flower for each MCP server, wears a crown for a loaded skill, and shows "!" when it needs you. Small bees are subagents, the honey is the context fill, and the sky follows your 5-hour plan usage.
+**Hive** shows the live agents as bees over a honeycomb, one color for each profile. A bee holds the tool that it uses, flies to a flower for each MCP server, wears a crown for a loaded skill, and shows "!" when it needs you. Small bees are subagents, the honey is the context fill, and the sky follows your 5-hour plan usage. The log at the bottom lists what the agents do; a click on a line opens that bee's card.
 
 ![The Hive page: bees over a honeycomb, and flowers for the MCP servers](docs/images/hive.png)
 

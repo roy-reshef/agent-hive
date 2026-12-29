@@ -2,12 +2,17 @@
  * Seen sessions: when you last looked at each session page.
  *
  * WHAT: a small session id -> time map in localStorage, read by the sidebar
- * agent icons and the Hive nav dot (see agentAttention).
+ * agent icons, the Message center and the Hive nav dot (see agentAttention).
  * WHY localStorage: "seen" is about this browser's user; it needs no server
- * state. When storage is blocked, every finished turn shows as not seen.
+ * state. When storage is blocked, the map lives in memory until the page reloads.
+ * WHY one store for the tab (useSyncExternalStore): the left nav marks the
+ * open session as seen, and the Message center, which stays mounted on every
+ * page, must drop that session's card at the same moment.
+ * WHY the storage event: a session you look at in a second dashboard tab is
+ * seen in this one too.
  */
 
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { toolUrl } from '@/lib/agent-tools/client/api'
 import type { LiveAgent } from '@/types/hive'
 import type { SeenSessions } from './attention'
@@ -15,6 +20,13 @@ import type { SeenSessions } from './attention'
 export const SEEN_STORAGE_KEY = 'agenthive:seen-sessions'
 /** Most sessions kept; the ones seen longest ago go first. */
 export const SEEN_LIMIT = 200
+
+const EMPTY: SeenSessions = {}
+const listeners = new Set<() => void>()
+/** The map while the browser blocks storage; it lives until the page reloads. */
+let memory: SeenSessions = EMPTY
+/** The last stored text and its map: a read with no change gives the same object, as useSyncExternalStore needs. */
+let cache: { raw: string | null; value: SeenSessions } = { raw: null, value: EMPTY }
 
 /**
  * Read the stored map, keeping only number values.
@@ -46,12 +58,14 @@ export function withSeen(seen: SeenSessions, sessionId: string, nowMs: number, l
   return Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, limit))
 }
 
-/** The stored map, read now; {} when storage is blocked. The notifier reads it at each check. */
+/** The stored map, read now; the in-memory map when storage is blocked. The notifier reads it at each check. */
 export function readStored(): SeenSessions {
   try {
-    return parseSeen(window.localStorage.getItem(SEEN_STORAGE_KEY))
+    const raw = window.localStorage.getItem(SEEN_STORAGE_KEY)
+    if (raw !== cache.raw) cache = { raw, value: parseSeen(raw) }
+    return cache.value
   } catch {
-    return {}
+    return memory
   }
 }
 
@@ -64,18 +78,35 @@ function writeStored(seen: SeenSessions): void {
 }
 
 /**
- * Hook: the seen map, and a function that marks a session as seen now.
+ * Mark a session as seen now, and update every reader in this tab.
+ *
+ * @param sessionId - The session you look at
+ */
+function markSeen(sessionId: string): void {
+  const next = withSeen(readStored(), sessionId, Date.now())
+  memory = next
+  writeStored(next)
+  listeners.forEach((listener) => listener())
+}
+
+/** Calls onChange when this tab or another tab changes the map. */
+function subscribe(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === SEEN_STORAGE_KEY || e.key === null) onChange()
+  }
+  listeners.add(onChange)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    listeners.delete(onChange)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+/**
+ * Hook: the seen map ({} on the server), and a function that marks a session as seen now.
  */
 export function useSeenSessions(): { seen: SeenSessions; markSeen: (sessionId: string) => void } {
-  const [seen, setSeen] = useState(readStored)
-  const markSeen = useCallback((sessionId: string) => {
-    setSeen((prev) => {
-      const next = withSeen(prev, sessionId, Date.now())
-      writeStored(next)
-      return next
-    })
-  }, [])
-  return { seen, markSeen }
+  return { seen: useSyncExternalStore(subscribe, readStored, () => EMPTY), markSeen }
 }
 
 /**

@@ -2,7 +2,6 @@
 
 import {
   useRef,
-  useState,
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
@@ -12,7 +11,6 @@ import {
 import { cn } from '@/lib/utils'
 import { storedSetting } from '@/lib/stored-setting'
 import { ViewActiveContext } from '@/lib/agent-tools/client/view-active'
-import type { HiveEvent } from './hive-model'
 
 /** Lowest panel height, in px. */
 export const PANEL_MIN_PX = 96
@@ -39,29 +37,15 @@ export function clampPanelHeight(height: number, columnHeight: number): number {
   return Math.round(Math.min(Math.max(height, PANEL_MIN_PX), max))
 }
 
-/**
- * How many "needs you" lines the chat got after the last line you saw.
- *
- * WHY only "needs you": every tool call is a chat line, so a count of all
- * new lines is always high and says nothing.
- *
- * @param events - Hive log events, oldest first
- * @param seenId - Id of the last event shown while the chat was open
- */
-export function unreadNeeds(events: HiveEvent[], seenId: number): number {
-  return events.filter((event) => event.kind === 'needs' && event.id > seenId).length
-}
-
 export const PANEL_OPEN_STORAGE_KEY = 'agenthive:hive-panel-open'
 export const PANEL_TAB_STORAGE_KEY = 'agenthive:hive-panel-tab'
 
-export type PanelTab = 'usage' | 'rankings' | 'metrics' | 'chat' | 'jobs' | 'reminders'
+export type PanelTab = 'usage' | 'rankings' | 'metrics' | 'jobs' | 'reminders'
 
 const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: 'usage', label: 'Token usage' },
   { id: 'rankings', label: 'Models & projects' },
   { id: 'metrics', label: 'Metrics' },
-  { id: 'chat', label: 'Chat' },
   { id: 'jobs', label: 'Jobs' },
   { id: 'reminders', label: 'Reminders' },
 ]
@@ -107,16 +91,12 @@ interface HivePanelProps {
   open: boolean
   /** The column the panel sits in (page above, panel below); the drag reads its height for the limit */
   containerRef: RefObject<HTMLDivElement | null>
-  /** Hive log events, for the unread count on the Chat tab */
-  events: HiveEvent[]
   /** Content of the Token usage tab */
   usage: ReactNode
   /** Content of the Models & projects tab */
   rankings: ReactNode
   /** Content of the Metrics tab (none: the tab is not shown) */
   metrics?: ReactNode
-  /** Content of the Chat tab */
-  chat: ReactNode
   /** Content of the Jobs tab (none: the provider has no jobs, and the tab is not shown) */
   jobs?: ReactNode
   /** Jobs that run now, for the count on the Jobs tab */
@@ -128,14 +108,13 @@ interface HivePanelProps {
 }
 
 /**
- * The bottom panel of every page: a drag handle on its top edge and six
+ * The bottom panel of every page: a drag handle on its top edge and five
  * tabs, Token usage (left, open first), Models & projects, Metrics (how long
- * agents waited for you), Chat (the hive log), Jobs (background jobs, crons
- * and /loop wake-ups of the live sessions), and Reminders.
+ * agents waited for you), Jobs (background jobs, crons and /loop wake-ups of
+ * the live sessions), and Reminders.
  *
  * WHAT the handle does: drag it, or focus it and press the up and down
- * arrows, to change the height. The Chat tab shows how many "needs you"
- * lines came while another tab was open. The Jobs tab shows how many jobs
+ * arrows, to change the height. The Jobs tab shows how many jobs
  * run now, also while it is open: it is a live total, not an unread count,
  * so it does not need you and is gray, not amber. The Reminders tab shows
  * how many reminders are due, in amber: they need you. The height and the tab
@@ -143,30 +122,21 @@ interface HivePanelProps {
  *
  * WHY every tab stays mounted (hidden when not selected, and also when the
  * panel is closed): a tab keeps its state, such as the Tokens / Cost choice
- * and the chat scroll position. A tab that is not on screen gets
+ * and the scroll position. A tab that is not on screen gets
  * ViewActiveContext false, so its data hooks stop fetching until it shows.
  */
-export function HivePanel({ open, containerRef, events, usage, rankings, metrics, chat, jobs, jobCount = 0, reminders, reminderCount = 0 }: HivePanelProps) {
+export function HivePanel({ open, containerRef, usage, rankings, metrics, jobs, jobCount = 0, reminders, reminderCount = 0 }: HivePanelProps) {
   const [height, onResize] = usePanelHeight()
   const [savedTab, setTab] = usePanelTab()
-  const [seenId, setSeenId] = useState(0)
   const drag = useRef<{ startY: number; startHeight: number } | null>(null)
-  const lastId = events[events.length - 1]?.id ?? 0
-  const content: Record<PanelTab, ReactNode> = { usage, rankings, metrics, chat, jobs, reminders }
+  const content: Record<PanelTab, ReactNode> = { usage, rankings, metrics, jobs, reminders }
   // A tab with no content (Jobs, when the provider has none) is not shown.
   const tabs = TABS.filter(({ id }) => content[id] !== undefined)
   const tab = tabs.some(({ id }) => id === savedTab) ? savedTab : 'usage'
-  const unread = tab === 'chat' ? 0 : unreadNeeds(events, seenId)
 
   const columnHeight = () => containerRef.current?.clientHeight ?? 0
   // The height on screen: CSS caps a saved height at 60% of a smaller column.
   const shownHeight = () => clampPanelHeight(height, columnHeight())
-
-  const selectTab = (next: PanelTab) => {
-    // Lines shown while the chat was open count as seen.
-    if (tab === 'chat' && next !== 'chat') setSeenId(lastId)
-    setTab(next)
-  }
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     // preventDefault stops text selection during the drag, but also the
@@ -230,12 +200,9 @@ export function HivePanel({ open, containerRef, events, usage, rankings, metrics
             aria-selected={tab === id}
             aria-controls={`hive-tabpanel-${id}`}
             className={cn('hive-panel-tab', tab === id && 'is-active')}
-            onClick={() => selectTab(id)}
+            onClick={() => setTab(id)}
           >
             {label}
-            {id === 'chat' && unread > 0 && (
-              <span className="hive-panel-badge" title={`${unread} new "needs you" lines`}>{unread}</span>
-            )}
             {id === 'jobs' && jobCount > 0 && (
               <span className="hive-panel-badge is-count" title={`${jobCount} ${jobCount === 1 ? 'job runs' : 'jobs run'} now`}>{jobCount}</span>
             )}

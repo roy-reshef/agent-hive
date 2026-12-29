@@ -5,6 +5,7 @@ import { HiveFeed } from '@/components/hive/hive-feed'
 import { ReminderAlert } from '@/components/reminders/reminder-alert'
 import { AgentNotifier } from './agent-notifier'
 import { IdleReturn } from './idle-return'
+import { MessageCenter } from './message-center'
 import { ShellHeader } from './shell-header'
 import { ShellPanel } from './shell-panel'
 import { SidebarNav } from './sidebar-nav'
@@ -15,13 +16,15 @@ interface ShellFrameProps {
 }
 
 /**
- * App shell: header, left nav, page content and the bottom panel below it.
+ * App shell: header, left nav, page content with the bottom panel below it,
+ * and the Message center on the right.
  * Sessions are browsed on the sessions page (left nav), not in a side panel.
  *
- * WHY the panel, the hive feed, the notifiers and the idle return here: they
- * work on every page, and they stay mounted when you change pages, so the tabs
- * and the hive log keep their state, the notifiers keep what they sent, a
- * reminder shows on any page, and the idle return keeps the time of your last use.
+ * WHY the panels, the hive feed, the notifiers and the idle return here: they
+ * work on every page, and they stay mounted when you change pages, so the tabs,
+ * the Message center and the hive log keep their state, the notifiers keep what
+ * they sent, a reminder shows on any page, and the idle return keeps the time
+ * of your last use.
  */
 export function ShellFrame({ children }: ShellFrameProps) {
   const contentRef = useRef<HTMLDivElement>(null)
@@ -40,6 +43,7 @@ export function ShellFrame({ children }: ShellFrameProps) {
           </div>
           <ShellPanel containerRef={contentRef} />
         </div>
+        <MessageCenter />
       </main>
     </div>
   )

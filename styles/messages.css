@@ -1,0 +1,214 @@
+/* Message center (components/shell/message-center.tsx): the right panel of
+   every page, beside the page column (.shell-main in shell.css).
+   Width: the saved --mc-w, kept between 260px and half the window (the same
+   limits as clampCenterWidth).
+   WHY no overflow clip on the panel: the drag handle and the drag guide reach
+   past its left edge; the body scrolls inside it.
+   z-index: the handle reaches 5px over the page and must stay on top. */
+.message-center {
+  position: relative;
+  z-index: 3;
+  width: var(--mc-w, 360px);
+  min-width: 260px;
+  max-width: 50vw;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--card);
+}
+
+/* Closed with the nav button: it stays mounted but takes no space.
+   WHY needed: display flex above wins over the hidden attribute. */
+.message-center[hidden] {
+  display: none;
+}
+
+/* The handle sits on the left border; the grip in its middle is the mark
+   that the edge can be dragged. touch-action none: a touch drag resizes,
+   it does not scroll the page. */
+.message-center-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: 1;
+  width: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.message-center-grip {
+  width: 5px;
+  height: 44px;
+  border-radius: var(--r-pill);
+  background: var(--muted-foreground);
+  opacity: 0.7;
+}
+
+.message-center-handle:hover .message-center-grip,
+.message-center-handle:focus-visible .message-center-grip {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.message-center-handle:focus-visible {
+  outline: none;
+}
+
+/* While you drag: where the left edge goes when you let go. --mc-guide is
+   its distance from the current edge (negative: to the left). */
+.message-center-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--mc-guide, 0px);
+  z-index: 2;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.message-center-head {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.message-center-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 10px 14px;
+  overflow-y: auto;
+}
+
+.message-center-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.message-center-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.message-center-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* One agent that needs you. WHY the page background: the panel is the card
+   color, and the card must stand off it. */
+.message-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--background);
+  border: 1px solid color-mix(in oklch, var(--agent-needs-you) 45%, var(--border));
+  border-radius: var(--r-inner);
+}
+
+.message-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.message-card-name {
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.message-card-reason {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--agent-needs-you);
+}
+
+.message-card-wait {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+/* The last sentences of the agent's reply. pre-line: a new line of the
+   reply stays a new line. */
+.message-card-reply {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}
+
+.message-center-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An earlier "needs you" line: one line, cut at the end. */
+.message-line {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: 12px/1.6 var(--font-mono);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.message-line:hover .message-line-text {
+  text-decoration: underline;
+}
+
+.message-line-time {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.message-line-who {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.message-line-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--status-warning);
+}
+
+/* Its agent no longer needs you: kept as history, not as a signal. */
+.message-line.is-done .message-line-who,
+.message-line.is-done .message-line-text {
+  color: var(--muted-foreground);
+}

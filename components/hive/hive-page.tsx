@@ -63,9 +63,9 @@ function stateText(view: BeeView): string {
 }
 
 /**
- * The Hive, the home page: live sessions as bees on a honeycomb, with a HUD,
- * a legend and a bee card. The bottom panel (token usage, top models
- * and projects, and the hive log) is in the shell, below every page.
+ * The Hive: live sessions as bees on a honeycomb, with a HUD, a legend, the
+ * hive log and a bee card. A log line opens the card of its bee. The bottom
+ * panel (token usage, top models and projects) is in the shell, below every page.
  *
  * WHAT happens per update: the shell's hive feed (hive-feed.ts) puts each
  * /live-agents snapshot into the hive model and advances it every 250 ms;
@@ -95,6 +95,7 @@ export function HivePage() {
     () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
   const [toolboxOpen, setToolboxOpen] = useState(true)
+  const [logOpen, setLogOpen] = useState(true)
   const { seen } = useSeenSessions()
   const muted = useMutedSessions()
 
@@ -136,11 +137,18 @@ export function HivePage() {
             <button type="button" className="hive-toggle" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>Pause</button>
             <button type="button" className="hive-toggle" aria-pressed={reducedMotion} onClick={() => setReducedMotion((r) => !r)}>Reduced motion</button>
             <button type="button" className="hive-toggle" aria-expanded={toolboxOpen} onClick={() => setToolboxOpen((o) => !o)}>Legend</button>
+            <button type="button" className="hive-toggle" aria-expanded={logOpen} onClick={() => setLogOpen((o) => !o)}>Log</button>
           </div>
         </div>
 
         {toolboxOpen && (
           <HiveToolbox counts={hud.counts} servers={hud.servers} />
+        )}
+
+        {logOpen && (
+          <div className="hive-stage-log">
+            <HiveLog events={hud.events} onSelect={select} />
+          </div>
         )}
 
         {selectedBee && (

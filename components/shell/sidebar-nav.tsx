@@ -16,6 +16,7 @@ import { useProfileNames } from '@/lib/profiles/use-profile-names'
 import { SidebarAgents } from './sidebar-agents'
 import { SidebarShells } from './sidebar-shells'
 import { PanelToggle } from './shell-panel'
+import { MessageCenterToggle } from './message-center'
 
 /**
  * Icon for each nav item id.
@@ -151,6 +152,7 @@ function SidebarNavInner() {
       {definition.ui.features.terminal && <NewAgentButton />}
       <div className="sidebar-nav-spacer" />
       <PanelToggle />
+      <MessageCenterToggle />
       <button
         type="button"
         title="Settings"

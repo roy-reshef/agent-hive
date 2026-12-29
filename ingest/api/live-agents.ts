@@ -40,7 +40,7 @@ import {
 } from './live-agents-model.js';
 import { PROVIDERS } from '../providers/index.js';
 import type { BackgroundWork, LiveSignals } from '../providers/types.js';
-import { shortLine } from '../text.js';
+import { lastSentences, shortLine } from '../text.js';
 import { isTraceSource, type TraceSource } from '../../types/trace.js';
 import type { LiveAgent, LiveAgentsResponse, LiveWorker } from '../../types/hive.js';
 
@@ -50,6 +50,12 @@ export const liveAgentsRoutes = new Hono();
 const RECENT_TOOLS = 12;
 /** How many recent messages the state rules read. */
 const RECENT_MESSAGES = 8;
+/** How many sentences of its last reply a waiting agent carries. */
+const REPLY_SENTENCES = 3;
+/** The most characters of that text. WHY: a Message center card shows a few lines. */
+const REPLY_CHARS = 400;
+/** How much of the reply's end the query reads: enough for REPLY_SENTENCES of a normal reply. */
+const REPLY_READ_CHARS = 2000;
 
 
 /** How much of a transcript's end exitedFromTail reads. */
@@ -175,6 +181,32 @@ function readActivity(db: Database.Database, sessionId: string, fallbackSince: s
   return { messages, tools, derived: deriveLiveState(messages, tools, fallbackSince, signals.systemMarkers) };
 }
 
+/**
+ * The last sentences of a session's last text reply in its current turn.
+ *
+ * WHAT: the newest assistant message with text after your last prompt, cut
+ * to its last REPLY_SENTENCES sentences (lastSentences).
+ * WHY the current turn only: a question or a permission prompt can come
+ * with no text, and a reply from an earlier turn would then look like the
+ * words of this wait.
+ * WHY only the end of the text: a reply can be long, and its end holds the
+ * result or the question.
+ *
+ * @param db        - Open DB
+ * @param sessionId - The session
+ * @returns The text, or undefined when this turn has none
+ */
+function readLastReply(db: Database.Database, sessionId: string): string | undefined {
+  const row = db.prepare(`
+    SELECT substr(content, -${REPLY_READ_CHARS}) AS content FROM messages
+    WHERE session_id = ? AND role = 'assistant' AND trim(content) != ''
+      AND ordinal > COALESCE((SELECT MAX(ordinal) FROM messages
+        WHERE session_id = ? AND role = 'user' AND is_real_user_input = 1), -1)
+    ORDER BY ordinal DESC LIMIT 1
+  `).get(sessionId, sessionId) as { content: string } | undefined;
+  return (row && lastSentences(row.content, REPLY_SENTENCES, REPLY_CHARS)) || undefined;
+}
+
 /** A worker with no running tool and no write for this long is done. */
 export const WORKER_IDLE_MS = 2 * 60 * 1000;
 
@@ -254,6 +286,8 @@ function buildLiveAgent(db: Database.Database, row: SessionRow, nowMs: number, s
   const lastReply = messages.find((message) => message.role === 'assistant');
   const model = lastReply?.model || undefined;
   const contextTokens = contextTokensOf(lastReply?.token_usage_json);
+  // Only a waiting agent: while it works, its last text is not its answer yet.
+  const replyEnd = derived.state === 'waiting' ? readLastReply(db, row.id) : undefined;
 
   return {
     sessionId: row.id,
@@ -275,6 +309,7 @@ function buildLiveAgent(db: Database.Database, row: SessionRow, nowMs: number, s
     lastCompactionAt: context.last_compaction,
     outputTokensLastMinute,
     ...signals.readBackground(db, row.id, nowMs, pane?.createdAtMs || undefined),
+    ...(replyEnd ? { lastReply: replyEnd } : {}),
   };
 }
 

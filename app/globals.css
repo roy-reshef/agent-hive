@@ -11,6 +11,7 @@
    - settings.css    the settings page
    - missions.css    the missions page (the home page)
    - reminders.css   the Reminders tab, the reminder dialog and the reminder alert
+   - messages.css    the Message center, the right panel of every page
 
    Order matters: later files win over earlier ones at equal specificity. */
 @import "../styles/tokens.css";
@@ -25,3 +26,4 @@
 @import "../styles/settings.css";
 @import "../styles/missions.css";
 @import "../styles/reminders.css";
+@import "../styles/messages.css";

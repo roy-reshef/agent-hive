@@ -5,10 +5,10 @@
  *
  * WHAT: HiveFeed (mounted once in the shell) reads /live-agents, puts each
  * snapshot into the hive model (applySnapshot) and advances the model every
- * HIVE_TICK_MS (tickModel). The Hive page, the bottom panel's Chat tab and the
- * left nav read the store.
- * WHY in the shell and not in the Hive page: the Chat tab shows on every page,
- * and the log keeps its lines while you move between pages. One poll of
+ * HIVE_TICK_MS (tickModel). The Hive page, the Message center and the left
+ * nav read the store.
+ * WHY in the shell and not in the Hive page: the Message center shows on every
+ * page, and the log keeps its lines while you move between pages. One poll of
  * /live-agents serves the nav and the Hive.
  *
  * @module components/hive/hive-feed

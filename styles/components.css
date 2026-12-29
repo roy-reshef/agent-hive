@@ -494,7 +494,7 @@
 
 /* Dialog answer (components/hive/dialog-answer.tsx): an agent's permission
    prompt or question, with a button for each option and a field for your own
-   text. On a Missions card and in the Chat tab of the bottom panel.
+   text. On a Missions card and in the Message center.
    WHY the text scrolls: a diff or a plan can be long; the buttons stay in view. */
 .dialog-answer {
   display: flex;

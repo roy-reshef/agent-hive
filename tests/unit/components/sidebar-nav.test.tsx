@@ -47,11 +47,11 @@ describe('SidebarNav', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows an icon button per nav item, named by its title, plus the panel button, Settings and Help', () => {
+  it('shows an icon button per nav item, named by its title, plus the panel buttons, Settings and Help', () => {
     render(<SidebarNav />)
     const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))
     // Missions is the top item: the home page, with what needs you first. There is no Overview.
-    expect(names).toEqual(['Missions', 'Hive', 'Sessions', 'Bottom panel', 'Settings', 'Help'])
+    expect(names).toEqual(['Missions', 'Hive', 'Sessions', 'Bottom panel', 'Message center', 'Settings', 'Help'])
     expect(screen.getByRole('button', { name: 'Hive' }).querySelector('svg')).not.toBeNull()
   })
 
@@ -171,13 +171,14 @@ describe('SidebarNav', () => {
     expect(all[all.length - 1]).toBe(screen.getByRole('button', { name: 'Help' }))
   })
 
-  it('puts the panel button and then Settings right above Help, pressed while the panel is open, and toggles it', () => {
+  it('puts the panel buttons and then Settings right above Help, pressed while the panel is open, and toggles it', () => {
     const { container } = render(<SidebarNav />)
     const toggle = screen.getByRole('button', { name: 'Bottom panel' })
     const all = [...container.querySelectorAll('button, a')]
     const help = all.indexOf(screen.getByRole('button', { name: 'Help' }))
     expect(all.indexOf(screen.getByRole('button', { name: 'Settings' }))).toBe(help - 1)
-    expect(all.indexOf(toggle)).toBe(help - 2)
+    expect(all.indexOf(screen.getByRole('button', { name: 'Message center' }))).toBe(help - 2)
+    expect(all.indexOf(toggle)).toBe(help - 3)
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     expect(toggle.getAttribute('title')).toBe('Hide the bottom panel')
 

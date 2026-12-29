@@ -5,7 +5,8 @@
  *
  * WHY: the HUD, log and card are what you read when the 3D scene is busy. The
  * scene needs WebGL, so it is mocked; these tests check the page around it.
- * The page renders with the shell's hive feed and bottom panel, as in the app.
+ * The page renders with the shell's hive feed and bottom panel, as in the app;
+ * the hive log is on the page itself.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -110,7 +111,6 @@ describe('HivePage', () => {
     live.agents = [agent(), agent({ sessionId: 's2', project: '/work/machosh', name: 'handle RES-95', state: 'waiting', waitingReason: 'question', workers: 0, workerAgents: [], profile: 'org' })]
     render(<HiveInShell />)
     await act(async () => {})
-    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }))
 
     expect(screen.getByText('bees out').previousSibling?.textContent).toBe('2')
     expect(screen.getByText('need you').parentElement?.classList.contains('is-alert')).toBe(true)
@@ -132,7 +132,6 @@ describe('HivePage', () => {
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }))
     fireEvent.click(screen.getByText('went live'))
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect(card.textContent).toContain('Projectagent-hive')
@@ -149,7 +148,6 @@ describe('HivePage', () => {
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }))
     fireEvent.click(screen.getByText('went live'))
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect((within(card).getByRole('button', { name: 'Terminal' }) as HTMLButtonElement).disabled).toBe(true)
@@ -162,7 +160,6 @@ describe('HivePage', () => {
     render(<HiveInShell />)
     await act(async () => {})
 
-    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }))
     fireEvent.click(screen.getByText('went live'))
     const card = screen.getByRole('dialog', { name: 'Bee add the hive' })
     expect(within(card).getByRole('link', { name: 'Terminal' }).getAttribute('href')).toBe('/claude-code/sessions/s1?terminal=1')
@@ -173,7 +170,6 @@ describe('HivePage', () => {
     live.agents = [agent()]
     render(<HiveInShell />)
     await act(async () => {})
-    fireEvent.click(screen.getByRole('tab', { name: /Chat/ }))
     fireEvent.click(screen.getByText('went live'))
     expect(useHiveFeed.getState().selected).toBe('s1')
     expect(push).not.toHaveBeenCalled()
@@ -183,16 +179,22 @@ describe('HivePage', () => {
     expect(useHiveFeed.getState().model.events.map((e) => e.text)).toContain('went live')
   })
 
-  it('opens on the Token usage tab, with the unread "needs you" count on Chat', async () => {
+  it('shows the log on the stage, not in the bottom panel, and hides it with Log', async () => {
     live.agents = [agent({ state: 'waiting', waitingReason: 'question' })]
     render(<HiveInShell />)
     await act(async () => {})
 
     expect(screen.getByRole('tab', { name: 'Token usage' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('No token usage recorded today.')).toBeTruthy()
-    expect(screen.getByLabelText('Hive log').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true)
-    expect(screen.getByRole('tab', { name: 'Models & projects' })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: /Chat/ }).textContent).toBe('Chat1')
+    expect(screen.queryByRole('tab', { name: /Chat/ })).toBeNull()
+    const log = screen.getByLabelText('Hive log')
+    expect(log.closest('[role="tabpanel"]')).toBeNull()
+    expect(log.closest('.hive-stage')).not.toBeNull()
+
+    const toggle = screen.getByRole('button', { name: 'Log' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle)
+    expect(screen.queryByLabelText('Hive log')).toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('says all bees are home when no session is live', async () => {

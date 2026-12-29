@@ -154,6 +154,11 @@ export interface LiveAgent {
   /** The dialog its pane shows while it waits for you; absent when none can be read. */
   dialog?: DialogView;
   /**
+   * While it waits: the last sentences of its last text reply in this turn,
+   * as plain text. Absent while it works, or when this turn has no text.
+   */
+  lastReply?: string;
+  /**
    * The tmux session name of a claude pane that has no transcript in the index
    * yet, such as before its first prompt. Such an agent has only its pane and
    * folder; its page is the New agent page of this name.

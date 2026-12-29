@@ -28,10 +28,12 @@
   color: var(--foreground);
 }
 
-/* Middle row: 64px side nav, then the page. minmax(0, 1fr) lets wide pages shrink. */
+/* Middle row: 64px side nav, the page, then the Message center (messages.css),
+   which sets its own width and takes none while closed.
+   minmax(0, 1fr) lets wide pages shrink. */
 .shell-main {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
