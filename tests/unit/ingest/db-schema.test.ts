@@ -57,6 +57,7 @@ describe('ingest database schema', () => {
     const db = getDatabase();
     expect(tableNames(db)).toEqual([
       'agent_phases',
+      'automation_settings',
       'ingest_file_cursors',
       'messages',
       'mission_pins',

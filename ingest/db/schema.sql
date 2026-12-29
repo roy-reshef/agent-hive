@@ -330,6 +330,22 @@ CREATE TABLE IF NOT EXISTS reminders (
 CREATE INDEX IF NOT EXISTS idx_reminders_due_at ON reminders(due_at);
 
 -- ============================================================================
+-- Automation settings: the values you changed in Settings > Automation, for
+-- each profile (db/automation-settings.ts). User data that the session files
+-- do not hold, so a rebuild of the index leaves the table in place.
+-- ============================================================================
+
+-- A setting with no row has its default (ingest/automation/settings.ts).
+-- value: the value as JSON. updated_at: ISO UTC.
+CREATE TABLE IF NOT EXISTS automation_settings (
+  profile TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (profile, key)
+);
+
+-- ============================================================================
 -- WAL mode
 -- ============================================================================
 

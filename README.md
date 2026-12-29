@@ -150,6 +150,7 @@ Each Claude config dir is one **profile**. With two or more profiles, the header
 | Notifications | Which events notify you, the wait before a notification, sound, and how much detail shows | This browser |
 | Plan usage | Turn on Live usage refresh (off by default) to show live plan usage instead of the reading Claude Code last saved | This browser |
 | Session cleanup | How many days Claude Code keeps transcripts, for each profile (`cleanupPeriodDays`) | The profile's `settings.json` |
+| Automation | The software factory of each profile: the work agent prompt and its interval, the prompt, model, tools and cost cap of each stage, the limits, the plan approval and the git branch and worktree folder. Off by default. A change needs terminal control (`agenthive serve`). | The AgentHive database |
 
 ## Install
 
@@ -237,7 +238,7 @@ The make targets start the profiles in `DIRS`: by default the ones of `~/.claude
 | `make install`, `make update`, `make uninstall` | See [Install](#install) |
 | `make reinstall` | Stop, install and start again, after a code change |
 | `make clean` | Stop, and remove the build. Run `make install` after it. |
-| `make db-reset CONFIRM=yes` | Stop, and delete the database. **Your notes, pins, reminders and metrics log go with it and do not come back**, and neither do the transcript copies of pinned missions. The next start indexes the session files again. |
+| `make db-reset CONFIRM=yes` | Stop, and delete the database. **Your notes, pins, reminders, metrics log and automation settings go with it and do not come back**, and neither do the transcript copies of pinned missions. The next start indexes the session files again. |
 
 For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `make check`, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -246,7 +247,7 @@ For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `mak
 | Path | What it holds | Comes back after you delete it |
 | --- | --- | --- |
 | `~/.agenthive/ingest.db` | The index of the session files | Yes, from the session files |
-| same file | Notes, pins, reminders and the metrics log | No |
+| same file | Notes, pins, reminders, the metrics log and the automation settings | No |
 | `~/.agenthive/pinned/` | Transcript copies of pinned missions | No |
 | `~/.agenthive/serve.log` | The log of the background dashboard | Not needed |
 | The browser's localStorage | Notification settings, muted and seen sessions, panel sizes | No |

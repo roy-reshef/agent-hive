@@ -14,6 +14,7 @@ import type { ComponentType } from 'react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@/lib/settings/sections'
 import { cn } from '@/lib/utils'
+import { AutomationSettings } from './automation-settings'
 import { NotificationSettings } from './notification-settings'
 import { SessionCleanupSettings } from './cleanup-settings'
 import { PlanUsageSettings } from './usage-settings'
@@ -23,6 +24,7 @@ const SECTION_VIEWS: Record<SettingsSectionId, ComponentType> = {
   notifications: NotificationSettings,
   usage: PlanUsageSettings,
   cleanup: SessionCleanupSettings,
+  automation: AutomationSettings,
 }
 
 /**

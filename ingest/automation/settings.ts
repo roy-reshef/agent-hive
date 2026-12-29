@@ -1,0 +1,293 @@
+/**
+ * Automation settings: every value, switch and prompt of the software factory.
+ *
+ * WHAT: the one list of the settings, with the first default of each, the
+ * check of a new value, and the values of a profile as the settings page
+ * shows them.
+ * WHY one list in ingest: nothing of the factory is hard coded. The code
+ * holds only the first defaults, here, and the scheduler in ingest reads the
+ * values with no browser open.
+ *
+ * @module ingest/automation/settings
+ */
+
+import { AGENT_MODELS } from '../../types/terminal.js';
+import {
+  AUTOMATION_STAGES,
+  STAGE_PERMISSION_MODES,
+  type AutomationSetting,
+  type AutomationStage,
+  type AutomationValue,
+} from '../../types/automation.js';
+import { STARTER_DIRECTIVES, STARTER_PROMPTS } from './starter-prompts.js';
+
+/** Longest prompt. */
+export const PROMPT_MAX_CHARS = 20_000;
+/** Longest tool list. */
+export const TOOLS_MAX_CHARS = 4_000;
+/** Longest short text, such as the branch name. */
+export const TEXT_MAX_CHARS = 300;
+
+/** A setting without its value, plus the checks that only ingest needs. */
+export interface AutomationSettingDef extends Omit<AutomationSetting, 'value'> {
+  /** A number must be whole */
+  integer?: boolean;
+  /** A text: the reason it is not valid, or null */
+  check?: (text: string) => string | null;
+}
+
+/**
+ * One tool rule, as --allowedTools takes it: a name, and a specifier in
+ * brackets, such as "Bash(git diff:*)" or "mcp__linear__get_issue".
+ */
+const TOOL_RULE = /^[A-Za-z0-9_*-]+(\([^()]+\))?$/;
+
+/** The tools, permission mode and cost cap of each stage. */
+const STAGE_DEFAULTS: Record<AutomationStage, { mode: string; allowed: string[]; denied: string[]; budget: number }> = {
+  sanitize: { mode: 'dontAsk', allowed: ['Read', 'Grep', 'Glob'], denied: ['Edit', 'Write', 'NotebookEdit', 'Bash'], budget: 1 },
+  plan: {
+    mode: 'dontAsk',
+    allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
+    denied: ['Edit', 'Write', 'NotebookEdit'],
+    budget: 3,
+  },
+  code: {
+    mode: 'acceptEdits',
+    allowed: [
+      'Read', 'Grep', 'Glob', 'Edit', 'Write',
+      'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git add:*)', 'Bash(git commit:*)',
+      'Bash(make check)', 'Bash(make test)', 'Bash(npm test:*)', 'Bash(pnpm test:*)',
+    ],
+    denied: [],
+    budget: 10,
+  },
+  review: {
+    mode: 'dontAsk',
+    allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
+    denied: ['Edit', 'Write', 'NotebookEdit'],
+    budget: 3,
+  },
+};
+
+/** The heading and the prompt note of each stage. */
+const STAGE_TEXT: Record<AutomationStage, { group: string; note: string }> = {
+  sanitize: {
+    group: 'Sanitizer',
+    note: 'Checks and cleans each work item, and pauses it when required info is missing. It answers: ready or not, what is missing, the clean item and the repository folder.',
+  },
+  plan: { group: 'Plan', note: 'Writes the plan for the item. It answers with the plan text.' },
+  code: { group: 'Code', note: "Changes the code in the item's worktree and commits. It answers with a summary." },
+  review: { group: 'Review', note: 'Reviews the commits. It answers: approved or not, and the findings.' },
+};
+
+/**
+ * The six settings of one stage.
+ *
+ * @param stage - The stage
+ */
+function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
+  const { group, note } = STAGE_TEXT[stage];
+  const defaults = STAGE_DEFAULTS[stage];
+  return [
+    { key: `${stage}.prompt`, group, label: 'Prompt', note, kind: 'prompt', default: STARTER_PROMPTS[stage] },
+    {
+      key: `${stage}.model`, group, label: 'Model', note: "Empty: the model of the profile's own settings.",
+      kind: 'model', default: '', choices: ['', ...AGENT_MODELS],
+    },
+    {
+      key: `${stage}.permissionMode`, group, label: 'Permission mode',
+      note: 'As --permission-mode. bypassPermissions is not offered: a stage never skips the permission checks.',
+      kind: 'mode', default: defaults.mode, choices: [...STAGE_PERMISSION_MODES],
+    },
+    {
+      key: `${stage}.allowedTools`, group, label: 'Allowed tools',
+      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here.',
+      kind: 'tools', default: defaults.allowed.join('\n'),
+    },
+    {
+      key: `${stage}.disallowedTools`, group, label: 'Denied tools',
+      note: 'One rule on each line, as --disallowedTools. git push is always denied.',
+      kind: 'tools', default: defaults.denied.join('\n'),
+    },
+    {
+      key: `${stage}.maxBudgetUsd`, group, label: 'Cost cap', note: 'The stage stops at this cost (--max-budget-usd).',
+      kind: 'number', default: defaults.budget, min: 0.1, max: 100, unit: 'USD', guard: true,
+    },
+  ];
+}
+
+/**
+ * The reason a branch name pattern is not valid, or null.
+ *
+ * @param text - The pattern
+ */
+function checkBranchPattern(text: string): string | null {
+  if (!text.includes('{item}')) return 'The branch name needs {item}';
+  return /^[A-Za-z0-9._/{}-]+$/.test(text) ? null : 'Use only letters, digits, ".", "_", "-", "/" and {item}';
+}
+
+/**
+ * The reason a folder is not valid, or null.
+ *
+ * @param text - The folder
+ */
+function checkFolder(text: string): string | null {
+  return text.startsWith('/') || text.startsWith('~/') ? null : 'Enter a full path, such as ~/.agenthive/worktrees';
+}
+
+/** Every automation setting, in the order the settings page shows them. */
+export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
+  {
+    key: 'enabled', group: 'Loop', label: 'Automation',
+    note: 'Run the work agent on its interval, and start a pipeline for each new work item. Off: nothing starts by itself.',
+    kind: 'switch', default: false,
+  },
+  {
+    key: 'paused', group: 'Loop', label: 'Pause all',
+    note: 'Stop the running stages of this profile, and start nothing new, until you turn this off.',
+    kind: 'switch', default: false,
+  },
+  {
+    key: 'work.intervalMinutes', group: 'Loop', label: 'Work agent interval', note: 'Time between two runs of the work agent.',
+    kind: 'number', default: 10, min: 1, max: 1440, unit: 'min', integer: true,
+  },
+  {
+    key: 'work.prompt', group: 'Loop', label: 'Work agent prompt',
+    note: 'Where to look for work, and which items to take. The work agent uses the connectors and the permission rules of this profile. AgentHive does no filtering of its own: it only skips an item id that it already has. It answers with a list of items, each with an id, a title, a link and details.',
+    kind: 'prompt', default: '',
+  },
+  {
+    key: 'directives', group: 'All stages', label: 'AgentHive directives',
+    note: 'Added to the system prompt of every stage (--append-system-prompt).',
+    kind: 'prompt', default: STARTER_DIRECTIVES,
+  },
+  ...AUTOMATION_STAGES.flatMap(stageSettings),
+  {
+    key: 'limits.pipelines', group: 'Limits', label: 'Pipelines at once', note: 'More new items wait until a pipeline ends.',
+    kind: 'number', default: 2, min: 1, max: 10, integer: true, guard: true,
+  },
+  {
+    key: 'limits.usagePercent', group: 'Limits', label: 'Plan usage limit',
+    note: 'No new stage starts while the 5-hour plan usage of this profile is above this.',
+    kind: 'number', default: 70, min: 1, max: 100, unit: '%', integer: true, guard: true,
+  },
+  {
+    key: 'limits.reviewRounds', group: 'Limits', label: 'Rounds of code and review',
+    note: 'After this many rounds with no approval, the pipeline stops and asks you.',
+    kind: 'number', default: 2, min: 1, max: 10, integer: true, guard: true,
+  },
+  {
+    key: 'limits.stageMinutes', group: 'Limits', label: 'Time limit of a stage', note: 'A stage that runs longer stops.',
+    kind: 'number', default: 60, min: 5, max: 600, unit: 'min', integer: true, guard: true,
+  },
+  {
+    key: 'approvals.afterPlan', group: 'Approvals', label: 'Approve the plan',
+    note: 'The pipeline waits for you after the plan, with a card in the Message center.',
+    kind: 'switch', default: true,
+  },
+  {
+    key: 'git.branchPattern', group: 'Git', label: 'Branch name', note: '{item} becomes the id of the work item.',
+    kind: 'text', default: 'factory/{item}', check: checkBranchPattern,
+  },
+  {
+    key: 'git.worktreeRoot', group: 'Git', label: 'Worktree folder',
+    note: 'Each work item gets its own git worktree in a folder here.',
+    kind: 'text', default: '~/.agenthive/worktrees', check: checkFolder,
+  },
+];
+
+const BY_KEY = new Map(AUTOMATION_SETTINGS.map((def) => [def.key, def]));
+
+/**
+ * The setting of a key, or undefined when no setting has it.
+ *
+ * @param key - The key from the URL
+ */
+export function automationSettingDef(key: string): AutomationSettingDef | undefined {
+  return BY_KEY.get(key);
+}
+
+/**
+ * The tool rules of a tool list: one rule on each line, blank lines left out.
+ *
+ * @param text - The list as the user wrote it
+ */
+export function toolRules(text: string): string[] {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * A new value of a setting, checked.
+ *
+ * WHAT: a switch takes true or false, a number its range, a model or a mode
+ * one of its choices. A tool list keeps one rule on each line, without blank
+ * lines. A short text is trimmed and checked by its own rule.
+ * WHY ingest checks, not only the page: the stage runner passes these values
+ * to claude, so a bad value must never reach the database.
+ *
+ * @param def - The setting
+ * @param raw - The value from the request or the database
+ * @returns The value to keep, or the reason it is refused
+ */
+export function parseAutomationValue(def: AutomationSettingDef, raw: unknown): { value: AutomationValue } | { error: string } {
+  switch (def.kind) {
+    case 'switch':
+      return typeof raw === 'boolean' ? { value: raw } : { error: 'The value must be on or off' };
+    case 'number': {
+      const min = def.min ?? 0;
+      const max = def.max ?? Number.MAX_SAFE_INTEGER;
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return { error: 'Enter a number' };
+      if (def.integer && !Number.isInteger(raw)) return { error: 'Enter a whole number' };
+      return raw >= min && raw <= max ? { value: raw } : { error: `Enter a number from ${min} to ${max}` };
+    }
+    case 'model':
+    case 'mode':
+      return typeof raw === 'string' && (def.choices ?? []).includes(raw) ? { value: raw } : { error: 'Choose one of the values in the list' };
+    case 'prompt':
+      if (typeof raw !== 'string') return { error: 'The prompt must be text' };
+      return raw.length <= PROMPT_MAX_CHARS ? { value: raw } : { error: `The prompt is longer than ${PROMPT_MAX_CHARS} characters` };
+    case 'tools': {
+      if (typeof raw !== 'string') return { error: 'The tool list must be text' };
+      if (raw.length > TOOLS_MAX_CHARS) return { error: `The tool list is longer than ${TOOLS_MAX_CHARS} characters` };
+      const rules = toolRules(raw);
+      const bad = rules.find((rule) => !TOOL_RULE.test(rule));
+      return bad ? { error: `Not a tool rule: ${bad}` } : { value: rules.join('\n') };
+    }
+    case 'text': {
+      if (typeof raw !== 'string') return { error: 'The value must be text' };
+      const text = raw.trim();
+      if (!text) return { error: 'Enter a value' };
+      if (text.length > TEXT_MAX_CHARS) return { error: `The value is longer than ${TEXT_MAX_CHARS} characters` };
+      const reason = def.check?.(text) ?? null;
+      return reason ? { error: reason } : { value: text };
+    }
+  }
+}
+
+/**
+ * A setting without the checks that only ingest needs.
+ *
+ * @param def - The setting
+ */
+function viewOf(def: AutomationSettingDef): Omit<AutomationSetting, 'value'> {
+  const view: Omit<AutomationSetting, 'value'> & Partial<Pick<AutomationSettingDef, 'integer' | 'check'>> = { ...def };
+  delete view.integer;
+  delete view.check;
+  return view;
+}
+
+/**
+ * The settings of a profile, as the settings page shows them.
+ *
+ * WHAT: each setting with its stored value, or its default when none is
+ * stored. A stored value that is no longer valid (a setting's rules changed)
+ * shows the default.
+ *
+ * @param stored - The stored values of the profile, by key
+ */
+export function automationSettingViews(stored: ReadonlyMap<string, unknown>): AutomationSetting[] {
+  return AUTOMATION_SETTINGS.map((def) => {
+    const parsed = stored.has(def.key) ? parseAutomationValue(def, stored.get(def.key)) : null;
+    return { ...viewOf(def), value: parsed && 'value' in parsed ? parsed.value : def.default };
+  });
+}

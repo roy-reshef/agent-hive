@@ -1,4 +1,4 @@
-/* Settings page (components/settings/settings-page.tsx, notification-settings.tsx, cleanup-settings.tsx).
+/* Settings page (components/settings/settings-page.tsx, notification-settings.tsx, cleanup-settings.tsx, automation-settings.tsx).
    WHAT: the page title, then the section links on the left and the card of the
    open section on the right; a narrow window puts the links above the card.
    WHY the page scrolls by itself: the shell content area does not scroll. */
@@ -191,4 +191,73 @@
   padding-top: 12px;
   margin: 0;
   border-top: 1px solid var(--line-soft);
+}
+
+/* Automation (components/settings/automation-settings.tsx): the profile choice,
+   then rows with a switch, a list, a field and Save, or a prompt.
+   WHY a prompt row stacks: a prompt needs the full width of the card. */
+.settings-profiles {
+  align-self: flex-start;
+  margin-bottom: 4px;
+}
+
+.settings-row.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* WHY flex none: in a column the text's flex-basis (160px) would be its height. */
+.settings-row.is-stacked .settings-row-text {
+  flex: none;
+}
+
+.settings-automation-control {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-automation-control.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.settings-automation-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-select,
+.settings-text,
+.settings-prompt {
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+
+  &:disabled { opacity: 0.5; }
+}
+
+.settings-text {
+  width: 220px;
+  font-family: var(--font-mono);
+}
+
+.settings-prompt {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.settings-row-warning {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--status-warning);
 }

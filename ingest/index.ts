@@ -29,6 +29,7 @@ import { insertPhases, readLastPhases } from './db/metrics-log.js';
 import { GONE_KEPT_MS, startPhaseRecorder, type PhaseRecorder } from './metrics/phase-recorder.js';
 import { createPinsRoutes, defaultPinsDeps } from './api/pins.js';
 import { createCleanupSettingsRoutes, defaultCleanupDeps } from './api/cleanup-settings.js';
+import { createAutomationSettingsRoutes, defaultAutomationSettingsDeps } from './api/automation-settings.js';
 import { pinnedSessionIds } from './db/pins.js';
 import { pinCopiesDir, syncPinCopies } from './sync/pin-copies.js';
 import { profileOfPath } from './api/profiles.js';
@@ -155,6 +156,7 @@ app.route('/', createRemindersRoutes({
 }));
 app.route('/', createPinsRoutes(defaultPinsDeps()));
 app.route('/', createCleanupSettingsRoutes(defaultCleanupDeps()));
+app.route('/', createAutomationSettingsRoutes(defaultAutomationSettingsDeps()));
 
 // Mount SSE event routes (global + per-session streams)
 app.route('/', eventsRoutes);

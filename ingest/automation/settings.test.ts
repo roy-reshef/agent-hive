@@ -1,0 +1,101 @@
+/**
+ * Automation settings list tests
+ *
+ * WHY: the stage runner passes these values to claude. Each key must be
+ * unique, each default must pass its own check, a bad value must be refused,
+ * and a stored value that is no longer valid must show the default.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  AUTOMATION_SETTINGS,
+  PROMPT_MAX_CHARS,
+  automationSettingDef,
+  automationSettingViews,
+  parseAutomationValue,
+  toolRules,
+} from './settings.js';
+
+const def = (key: string) => automationSettingDef(key)!;
+
+describe('AUTOMATION_SETTINGS', () => {
+  it('has unique keys, and each default passes its own check', () => {
+    const keys = AUTOMATION_SETTINGS.map((each) => each.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const each of AUTOMATION_SETTINGS) {
+      expect(parseAutomationValue(each, each.default), each.key).toEqual({ value: each.default });
+    }
+  });
+
+  it('has the prompt, model, mode, tools and cost cap of every stage', () => {
+    for (const stage of ['sanitize', 'plan', 'code', 'review']) {
+      for (const field of ['prompt', 'model', 'permissionMode', 'allowedTools', 'disallowedTools', 'maxBudgetUsd']) {
+        expect(automationSettingDef(`${stage}.${field}`), `${stage}.${field}`).toBeDefined();
+      }
+    }
+  });
+
+  it('starts with automation off, an empty work prompt and no stage that can bypass permissions', () => {
+    expect(def('enabled').default).toBe(false);
+    expect(def('work.prompt').default).toBe('');
+    expect(def('code.permissionMode').choices).not.toContain('bypassPermissions');
+  });
+});
+
+describe('parseAutomationValue', () => {
+  it('takes a switch, a number in range and a listed choice', () => {
+    expect(parseAutomationValue(def('paused'), true)).toEqual({ value: true });
+    expect(parseAutomationValue(def('limits.pipelines'), 3)).toEqual({ value: 3 });
+    expect(parseAutomationValue(def('plan.maxBudgetUsd'), 2.5)).toEqual({ value: 2.5 });
+    expect(parseAutomationValue(def('plan.model'), 'haiku')).toEqual({ value: 'haiku' });
+    expect(parseAutomationValue(def('plan.model'), '')).toEqual({ value: '' });
+  });
+
+  it('refuses a wrong type, a number out of range or not whole, and an unknown choice', () => {
+    expect(parseAutomationValue(def('paused'), 'yes')).toHaveProperty('error');
+    expect(parseAutomationValue(def('limits.pipelines'), 0)).toEqual({ error: 'Enter a number from 1 to 10' });
+    expect(parseAutomationValue(def('limits.pipelines'), 1.5)).toEqual({ error: 'Enter a whole number' });
+    expect(parseAutomationValue(def('limits.pipelines'), Number.NaN)).toEqual({ error: 'Enter a number' });
+    expect(parseAutomationValue(def('code.permissionMode'), 'bypassPermissions')).toHaveProperty('error');
+  });
+
+  it('keeps a prompt as it is, up to its length limit', () => {
+    expect(parseAutomationValue(def('work.prompt'), '  Look at board X  ')).toEqual({ value: '  Look at board X  ' });
+    expect(parseAutomationValue(def('work.prompt'), 'x'.repeat(PROMPT_MAX_CHARS + 1))).toHaveProperty('error');
+  });
+
+  it('keeps one tool rule on each line, and refuses a line that is not a rule', () => {
+    expect(parseAutomationValue(def('plan.allowedTools'), ' Read \n\n Bash(git log:*)\nmcp__linear__get_issue '))
+      .toEqual({ value: 'Read\nBash(git log:*)\nmcp__linear__get_issue' });
+    expect(parseAutomationValue(def('plan.allowedTools'), 'Read Grep')).toEqual({ error: 'Not a tool rule: Read Grep' });
+    expect(parseAutomationValue(def('plan.allowedTools'), '')).toEqual({ value: '' });
+  });
+
+  it('trims a short text and checks the branch name and the folder', () => {
+    expect(parseAutomationValue(def('git.branchPattern'), ' agent/{item} ')).toEqual({ value: 'agent/{item}' });
+    expect(parseAutomationValue(def('git.branchPattern'), 'agent/x')).toEqual({ error: 'The branch name needs {item}' });
+    expect(parseAutomationValue(def('git.branchPattern'), 'a b/{item}')).toHaveProperty('error');
+    expect(parseAutomationValue(def('git.worktreeRoot'), '/tmp/wt')).toEqual({ value: '/tmp/wt' });
+    expect(parseAutomationValue(def('git.worktreeRoot'), 'wt')).toHaveProperty('error');
+    expect(parseAutomationValue(def('git.worktreeRoot'), '  ')).toEqual({ error: 'Enter a value' });
+  });
+});
+
+describe('toolRules', () => {
+  it('gives the non-blank lines, trimmed', () => {
+    expect(toolRules(' Read\n\n Bash(git diff:*) \n')).toEqual(['Read', 'Bash(git diff:*)']);
+  });
+});
+
+describe('automationSettingViews', () => {
+  it('shows a stored value, and the default for a setting with no value or a value that is no longer valid', () => {
+    const views = automationSettingViews(new Map<string, unknown>([['limits.pipelines', 4], ['limits.reviewRounds', 99]]));
+    const value = (key: string) => views.find((view) => view.key === key)?.value;
+    expect(value('limits.pipelines')).toBe(4);
+    expect(value('limits.reviewRounds')).toBe(2);
+    expect(value('enabled')).toBe(false);
+    expect(views).toHaveLength(AUTOMATION_SETTINGS.length);
+    expect(views[0]).not.toHaveProperty('check');
+    expect(views.find((view) => view.key === 'limits.pipelines')).not.toHaveProperty('integer');
+  });
+});

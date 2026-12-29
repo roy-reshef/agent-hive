@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import type { AutomationSetting } from '@/types/automation'
+import { aboveDefaultText, choiceLabel, fieldText, groupSettings, parseField } from './automation'
+
+const setting = (over: Partial<AutomationSetting>): AutomationSetting => ({
+  key: 'k', group: 'G', label: 'L', note: '', kind: 'number', default: 2, value: 2, ...over,
+})
+
+describe('parseField', () => {
+  it('reads a number in range, and refuses other text', () => {
+    const limit = setting({ min: 1, max: 10 })
+    expect(parseField(limit, ' 3 ')).toBe(3)
+    expect(parseField(limit, '2.5')).toBe(2.5)
+    expect(parseField(limit, '0')).toBe('invalid')
+    expect(parseField(limit, '11')).toBe('invalid')
+    expect(parseField(limit, '3x')).toBe('invalid')
+    expect(parseField(limit, '')).toBe('invalid')
+  })
+
+  it('trims a short text, and keeps a prompt as written', () => {
+    expect(parseField(setting({ kind: 'text', default: '', value: '' }), ' a/{item} ')).toBe('a/{item}')
+    expect(parseField(setting({ kind: 'prompt', default: '', value: '' }), ' Look \n')).toBe(' Look \n')
+  })
+})
+
+describe('aboveDefaultText', () => {
+  it('warns only for a limit above its default', () => {
+    expect(aboveDefaultText(setting({ guard: true, value: 3, unit: 'min' }))).toBe('Above the default of 2 min')
+    expect(aboveDefaultText(setting({ guard: true, value: 3 }))).toBe('Above the default of 2')
+    expect(aboveDefaultText(setting({ guard: true, value: 1 }))).toBeNull()
+    expect(aboveDefaultText(setting({ value: 3 }))).toBeNull()
+  })
+})
+
+describe('groupSettings', () => {
+  it('keeps the order and puts neighbors of one group together', () => {
+    const groups = groupSettings([setting({ key: 'a', group: 'Loop' }), setting({ key: 'b', group: 'Loop' }), setting({ key: 'c', group: 'Plan' })])
+    expect(groups.map((each) => [each.group, each.settings.map((s) => s.key)])).toEqual([['Loop', ['a', 'b']], ['Plan', ['c']]])
+  })
+})
+
+describe('fieldText and choiceLabel', () => {
+  it('shows a value as text, and the empty model as the profile model', () => {
+    expect(fieldText(2.5)).toBe('2.5')
+    expect(fieldText(true)).toBe('true')
+    expect(choiceLabel('')).toBe("Profile's model")
+    expect(choiceLabel('haiku')).toBe('haiku')
+  })
+})

@@ -1,0 +1,77 @@
+/**
+ * Automation settings rules of the settings page.
+ *
+ * WHAT: the text of a field from a value and the value from the text, the
+ * groups in page order, the warning of a limit above its default, and the
+ * label of a choice.
+ * WHY pure functions: the field, Save and the warning follow the same rules,
+ * and a test can check them. Ingest checks every value again.
+ */
+
+import type { AutomationSetting, AutomationValue } from '@/types/automation'
+
+/**
+ * The text a field shows for a value.
+ *
+ * @param value - The setting's value
+ */
+export function fieldText(value: AutomationValue): string {
+  return String(value)
+}
+
+/**
+ * The value of a field's text.
+ *
+ * WHAT: a number must be a plain number in the setting's range; a short text
+ * is trimmed; a prompt and a tool list stay as written.
+ *
+ * @param setting - The setting
+ * @param text    - The field text
+ * @returns The value; 'invalid' when a number is not valid
+ */
+export function parseField(setting: AutomationSetting, text: string): AutomationValue | 'invalid' {
+  if (setting.kind === 'text') return text.trim()
+  if (setting.kind !== 'number') return text
+  const trimmed = text.trim()
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return 'invalid'
+  const value = Number(trimmed)
+  return value >= (setting.min ?? 0) && value <= (setting.max ?? Number.MAX_SAFE_INTEGER) ? value : 'invalid'
+}
+
+/**
+ * The warning of a limit above its default, or null.
+ *
+ * WHY: you can raise every limit, but a higher one lets the agents spend
+ * more with no one watching, so the page says it.
+ *
+ * @param setting - The setting
+ */
+export function aboveDefaultText(setting: AutomationSetting): string | null {
+  if (!setting.guard || typeof setting.value !== 'number' || typeof setting.default !== 'number') return null
+  if (setting.value <= setting.default) return null
+  return `Above the default of ${setting.default}${setting.unit ? ` ${setting.unit}` : ''}`
+}
+
+/**
+ * The settings in groups, in the order they come.
+ *
+ * @param settings - The settings, in page order
+ */
+export function groupSettings(settings: AutomationSetting[]): { group: string; settings: AutomationSetting[] }[] {
+  const groups: { group: string; settings: AutomationSetting[] }[] = []
+  for (const setting of settings) {
+    const last = groups.at(-1)
+    if (last?.group === setting.group) last.settings.push(setting)
+    else groups.push({ group: setting.group, settings: [setting] })
+  }
+  return groups
+}
+
+/**
+ * The label of a choice in a list.
+ *
+ * @param choice - A model or a permission mode; '' is the profile's own model
+ */
+export function choiceLabel(choice: string): string {
+  return choice || "Profile's model"
+}
