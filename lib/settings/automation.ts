@@ -2,8 +2,8 @@
  * Automation settings rules of the settings page.
  *
  * WHAT: the text of a field from a value and the value from the text, the
- * groups in page order, the warning of a limit above its default, and the
- * label of a choice.
+ * groups in page order, the warning of a limit above its default or of a
+ * risky choice, and the label of a choice.
  * WHY pure functions: the field, Save and the warning follow the same rules,
  * and a test can check them. Ingest checks every value again.
  */
@@ -53,6 +53,18 @@ export function aboveDefaultText(setting: AutomationSetting): string | null {
 }
 
 /**
+ * The warning of the chosen value, or null.
+ *
+ * WHY: a choice such as bypassPermissions lets a stage run every tool with
+ * no checks, so the page says it while that choice is the value.
+ *
+ * @param setting - The setting
+ */
+export function choiceWarning(setting: AutomationSetting): string | null {
+  return setting.warnings?.[String(setting.value)] ?? null
+}
+
+/**
  * The settings in groups, in the order they come.
  *
  * @param settings - The settings, in page order
@@ -73,5 +85,6 @@ export function groupSettings(settings: AutomationSetting[]): { group: string; s
  * @param choice - A model or a permission mode; '' is the profile's own model
  */
 export function choiceLabel(choice: string): string {
+  if (choice === 'bypassPermissions') return 'Allow all tools, no checks (bypassPermissions)'
   return choice || "Profile's model"
 }

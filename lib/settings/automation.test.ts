@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationSetting } from '@/types/automation'
-import { aboveDefaultText, choiceLabel, fieldText, groupSettings, parseField } from './automation'
+import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, parseField } from './automation'
 
 const setting = (over: Partial<AutomationSetting>): AutomationSetting => ({
   key: 'k', group: 'G', label: 'L', note: '', kind: 'number', default: 2, value: 2, ...over,
@@ -32,6 +32,15 @@ describe('aboveDefaultText', () => {
   })
 })
 
+describe('choiceWarning', () => {
+  it('warns only while the risky choice is the value', () => {
+    const mode = (value: string) => setting({ kind: 'mode', default: 'dontAsk', value, warnings: { bypassPermissions: 'No checks.' } })
+    expect(choiceWarning(mode('bypassPermissions'))).toBe('No checks.')
+    expect(choiceWarning(mode('dontAsk'))).toBeNull()
+    expect(choiceWarning(setting({ value: 3 }))).toBeNull()
+  })
+})
+
 describe('groupSettings', () => {
   it('keeps the order and puts neighbors of one group together', () => {
     const groups = groupSettings([setting({ key: 'a', group: 'Loop' }), setting({ key: 'b', group: 'Loop' }), setting({ key: 'c', group: 'Plan' })])
@@ -45,5 +54,6 @@ describe('fieldText and choiceLabel', () => {
     expect(fieldText(true)).toBe('true')
     expect(choiceLabel('')).toBe("Profile's model")
     expect(choiceLabel('haiku')).toBe('haiku')
+    expect(choiceLabel('bypassPermissions')).toBe('Allow all tools, no checks (bypassPermissions)')
   })
 })

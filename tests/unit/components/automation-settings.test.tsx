@@ -26,6 +26,10 @@ const SETTINGS: AutomationSetting[] = [
   { key: 'work.prompt', group: 'Loop', label: 'Work agent prompt', note: 'Where.', kind: 'prompt', default: '', value: 'Look at X' },
   { key: 'plan.model', group: 'Plan', label: 'Model', note: 'Model.', kind: 'model', default: '', value: '', choices: ['', 'haiku'] },
   { key: 'limits.pipelines', group: 'Limits', label: 'Pipelines at once', note: 'Max.', kind: 'number', default: 2, value: 4, min: 1, max: 10, guard: true },
+  {
+    key: 'code.permissionMode', group: 'Code', label: 'Permission mode', note: 'Mode.', kind: 'mode', default: 'acceptEdits',
+    value: 'bypassPermissions', choices: ['acceptEdits', 'bypassPermissions'], warnings: { bypassPermissions: 'Every tool runs with no check.' },
+  },
 ]
 
 /** A fake BFF: GET gives the profile's settings; PUT and DELETE answer `change`. */
@@ -66,6 +70,13 @@ describe('AutomationSettings', () => {
     expect(screen.getByRole('textbox', { name: 'Pipelines at once' })).toHaveValue('4')
     expect(screen.getByText('Above the default of 2')).toBeInTheDocument()
     expect(screen.queryByText(/only with terminal control/)).not.toBeInTheDocument()
+  })
+
+  it('shows the label and the warning of the choice that allows all tools', async () => {
+    stubFetch(() => ({ status: 200, body: {} }))
+    await renderSection()
+    expect(screen.getByRole('combobox', { name: 'Permission mode' })).toHaveDisplayValue('Allow all tools, no checks (bypassPermissions)')
+    expect(screen.getByText('Every tool runs with no check.')).toBeInTheDocument()
   })
 
   it('saves a switch at once, and shows the stored value', async () => {

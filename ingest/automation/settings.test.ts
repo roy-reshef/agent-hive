@@ -29,16 +29,26 @@ describe('AUTOMATION_SETTINGS', () => {
 
   it('has the prompt, model, mode, tools and cost cap of every stage', () => {
     for (const stage of ['sanitize', 'plan', 'code', 'review']) {
-      for (const field of ['prompt', 'model', 'permissionMode', 'allowedTools', 'disallowedTools', 'maxBudgetUsd']) {
+      for (const field of ['prompt', 'model', 'permissionMode', 'allowedTools', 'disallowedTools', 'costCap', 'maxBudgetUsd']) {
         expect(automationSettingDef(`${stage}.${field}`), `${stage}.${field}`).toBeDefined();
       }
     }
   });
 
-  it('starts with automation off, an empty work prompt and no stage that can bypass permissions', () => {
+  it('starts with automation off, an empty work prompt and no cost cap', () => {
     expect(def('enabled').default).toBe(false);
     expect(def('work.prompt').default).toBe('');
-    expect(def('code.permissionMode').choices).not.toContain('bypassPermissions');
+    for (const stage of ['sanitize', 'plan', 'code', 'review']) expect(def(`${stage}.costCap`).default, stage).toBe(false);
+  });
+
+  it('offers bypassPermissions with a warning, and denies the secrets in every stage by default', () => {
+    expect(def('code.permissionMode').choices).toContain('bypassPermissions');
+    expect(def('code.permissionMode').warnings?.bypassPermissions).toMatch(/no check/);
+    for (const stage of ['sanitize', 'plan', 'code', 'review']) {
+      const denied = toolRules(String(def(`${stage}.disallowedTools`).default));
+      expect(denied, stage).toEqual(expect.arrayContaining(['Read(~/.claude/**)', 'Read(~/.ssh/**)']));
+    }
+    expect(toolRules(String(def('code.disallowedTools').default))).toEqual(expect.arrayContaining(['Edit(~/.claude/**)', 'Edit(~/.ssh/**)']));
   });
 });
 
@@ -49,6 +59,8 @@ describe('parseAutomationValue', () => {
     expect(parseAutomationValue(def('plan.maxBudgetUsd'), 2.5)).toEqual({ value: 2.5 });
     expect(parseAutomationValue(def('plan.model'), 'haiku')).toEqual({ value: 'haiku' });
     expect(parseAutomationValue(def('plan.model'), '')).toEqual({ value: '' });
+    expect(parseAutomationValue(def('code.permissionMode'), 'bypassPermissions')).toEqual({ value: 'bypassPermissions' });
+    expect(parseAutomationValue(def('code.costCap'), true)).toEqual({ value: true });
   });
 
   it('refuses a wrong type, a number out of range or not whole, and an unknown choice', () => {
@@ -56,7 +68,7 @@ describe('parseAutomationValue', () => {
     expect(parseAutomationValue(def('limits.pipelines'), 0)).toEqual({ error: 'Enter a number from 1 to 10' });
     expect(parseAutomationValue(def('limits.pipelines'), 1.5)).toEqual({ error: 'Enter a whole number' });
     expect(parseAutomationValue(def('limits.pipelines'), Number.NaN)).toEqual({ error: 'Enter a number' });
-    expect(parseAutomationValue(def('code.permissionMode'), 'bypassPermissions')).toHaveProperty('error');
+    expect(parseAutomationValue(def('code.permissionMode'), 'yolo')).toHaveProperty('error');
   });
 
   it('keeps a prompt as it is, up to its length limit', () => {

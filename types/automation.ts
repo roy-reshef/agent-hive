@@ -16,10 +16,11 @@ export type AutomationStage = (typeof AUTOMATION_STAGES)[number]
 /**
  * The permission modes a stage can use.
  *
- * WHY no bypassPermissions: a stage runs with no one watching, so it must
- * never skip the permission checks.
+ * WHY bypassPermissions is offered: the user can let a stage run every tool
+ * with no checks. Deny rules still hold in that mode, so git push and the
+ * denied secrets stay blocked.
  */
-export const STAGE_PERMISSION_MODES = ['dontAsk', 'acceptEdits', 'plan', 'manual', 'auto'] as const
+export const STAGE_PERMISSION_MODES = ['dontAsk', 'acceptEdits', 'plan', 'manual', 'auto', 'bypassPermissions'] as const
 
 /** How the settings page shows a value and how ingest checks it. */
 export type AutomationSettingKind = 'switch' | 'number' | 'text' | 'prompt' | 'tools' | 'model' | 'mode'
@@ -47,6 +48,8 @@ export interface AutomationSetting {
   guard?: boolean
   /** A model or a mode: the values to choose from; '' is the profile's own model */
   choices?: string[]
+  /** A mode: the warning the page shows while a choice is the value, by choice */
+  warnings?: Record<string, string>
 }
 
 /** The answer of GET .../automation/settings/:profile. */

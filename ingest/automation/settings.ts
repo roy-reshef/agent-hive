@@ -42,13 +42,23 @@ export interface AutomationSettingDef extends Omit<AutomationSetting, 'value'> {
  */
 const TOOL_RULE = /^[A-Za-z0-9_*-]+(\([^()]+\))?$/;
 
-/** The tools, permission mode and cost cap of each stage. */
+/**
+ * Deny rules for the secrets in the home folder: the other Claude profile and
+ * the SSH keys.
+ *
+ * WHY: deny rules hold in every permission mode, also bypassPermissions. They
+ * are only defaults, so the user can change them.
+ */
+const SECRET_READS = ['Read(~/.claude/**)', 'Read(~/.ssh/**)'];
+const SECRET_EDITS = ['Edit(~/.claude/**)', 'Edit(~/.ssh/**)'];
+
+/** The tools, permission mode and cost cap amount of each stage. */
 const STAGE_DEFAULTS: Record<AutomationStage, { mode: string; allowed: string[]; denied: string[]; budget: number }> = {
-  sanitize: { mode: 'dontAsk', allowed: ['Read', 'Grep', 'Glob'], denied: ['Edit', 'Write', 'NotebookEdit', 'Bash'], budget: 1 },
+  sanitize: { mode: 'dontAsk', allowed: ['Read', 'Grep', 'Glob'], denied: ['Edit', 'Write', 'NotebookEdit', 'Bash', ...SECRET_READS], budget: 1 },
   plan: {
     mode: 'dontAsk',
     allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
-    denied: ['Edit', 'Write', 'NotebookEdit'],
+    denied: ['Edit', 'Write', 'NotebookEdit', ...SECRET_READS],
     budget: 3,
   },
   code: {
@@ -58,13 +68,13 @@ const STAGE_DEFAULTS: Record<AutomationStage, { mode: string; allowed: string[];
       'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git add:*)', 'Bash(git commit:*)',
       'Bash(make check)', 'Bash(make test)', 'Bash(npm test:*)', 'Bash(pnpm test:*)',
     ],
-    denied: [],
+    denied: [...SECRET_READS, ...SECRET_EDITS],
     budget: 10,
   },
   review: {
     mode: 'dontAsk',
     allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
-    denied: ['Edit', 'Write', 'NotebookEdit'],
+    denied: ['Edit', 'Write', 'NotebookEdit', ...SECRET_READS],
     budget: 3,
   },
 };
@@ -81,7 +91,7 @@ const STAGE_TEXT: Record<AutomationStage, { group: string; note: string }> = {
 };
 
 /**
- * The six settings of one stage.
+ * The seven settings of one stage.
  *
  * @param stage - The stage
  */
@@ -96,21 +106,27 @@ function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
     },
     {
       key: `${stage}.permissionMode`, group, label: 'Permission mode',
-      note: 'As --permission-mode. bypassPermissions is not offered: a stage never skips the permission checks.',
+      note: 'As --permission-mode. bypassPermissions runs every tool with no checks; only the denied tools still hold.',
       kind: 'mode', default: defaults.mode, choices: [...STAGE_PERMISSION_MODES],
+      warnings: { bypassPermissions: 'Every tool and command runs with no check. Only the denied tools still hold.' },
     },
     {
       key: `${stage}.allowedTools`, group, label: 'Allowed tools',
-      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here.',
+      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here. bypassPermissions ignores this list.',
       kind: 'tools', default: defaults.allowed.join('\n'),
     },
     {
       key: `${stage}.disallowedTools`, group, label: 'Denied tools',
-      note: 'One rule on each line, as --disallowedTools. git push is always denied.',
+      note: 'One rule on each line, as --disallowedTools. Deny rules hold in every permission mode. git push is always denied.',
       kind: 'tools', default: defaults.denied.join('\n'),
     },
     {
-      key: `${stage}.maxBudgetUsd`, group, label: 'Cost cap', note: 'The stage stops at this cost (--max-budget-usd).',
+      key: `${stage}.costCap`, group, label: 'Cost cap',
+      note: 'On: the stage stops at the cost cap amount (--max-budget-usd). Off: no cost cap.',
+      kind: 'switch', default: false,
+    },
+    {
+      key: `${stage}.maxBudgetUsd`, group, label: 'Cost cap amount', note: 'Used only when Cost cap is on.',
       kind: 'number', default: defaults.budget, min: 0.1, max: 100, unit: 'USD', guard: true,
     },
   ];

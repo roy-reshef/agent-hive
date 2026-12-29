@@ -150,7 +150,7 @@ Each Claude config dir is one **profile**. With two or more profiles, the header
 | Notifications | Which events notify you, the wait before a notification, sound, and how much detail shows | This browser |
 | Plan usage | Turn on Live usage refresh (off by default) to show live plan usage instead of the reading Claude Code last saved | This browser |
 | Session cleanup | How many days Claude Code keeps transcripts, for each profile (`cleanupPeriodDays`) | The profile's `settings.json` |
-| Automation | The software factory of each profile: the work agent prompt and its interval, the prompt, model, tools and cost cap of each stage, the limits, the plan approval and the git branch and worktree folder. Off by default. A change needs terminal control (`agenthive serve`). | The AgentHive database |
+| Automation | The software factory of each profile: the work agent prompt and its interval, the prompt, model, permission mode (with an "allow all tools, no checks" choice), tools and cost cap (off by default) of each stage, the limits, the plan approval and the git branch and worktree folder. Off by default. A change needs terminal control (`agenthive serve`). | The AgentHive database |
 
 ## Install
 

@@ -7,7 +7,7 @@
  * loop, the AgentHive directives, each stage, the limits, the approvals and
  * git. A switch or a choice saves at once; a number, a text, a prompt or a
  * tool list has Save. A changed value has "Reset to default". A limit above
- * its default shows a warning.
+ * its default, or a risky choice, shows a warning.
  * WHY a profile choice on top: each profile has its own connectors, plan
  * limits and agents, so each has its own values.
  * WHY read-only without terminal control: these values steer agents that run
@@ -18,7 +18,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { useAgentTool } from '@/lib/agent-tools/client-hooks'
 import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { useProfileNames } from '@/lib/profiles/use-profile-names'
-import { aboveDefaultText, choiceLabel, fieldText, groupSettings, parseField } from '@/lib/settings/automation'
+import { aboveDefaultText, choiceLabel, choiceWarning, fieldText, groupSettings, parseField } from '@/lib/settings/automation'
 import { cn } from '@/lib/utils'
 import { useNewAgentsAvailable } from '@/components/terminal/new-agent'
 import type { AutomationSetting, AutomationSettings as AutomationSettingsData, AutomationValue } from '@/types/automation'
@@ -48,7 +48,7 @@ function AutomationSettingRow({ toolId, profile, setting, readOnly, onSaved }: R
   const stacked = setting.kind === 'prompt' || setting.kind === 'tools'
   const parsed = parseField(setting, draft)
   const canSave = !disabled && parsed !== 'invalid' && parsed !== setting.value
-  const warning = aboveDefaultText(setting)
+  const warning = choiceWarning(setting) ?? aboveDefaultText(setting)
 
   const send = async (method: 'PUT' | 'DELETE', value?: AutomationValue) => {
     setSaving(true)
