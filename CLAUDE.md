@@ -45,7 +45,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
-| `ingest/automation/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, and the starter prompts. |
+| `ingest/automation/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, the starter prompts, the answer schema of each agent, the runner of one headless claude run, and the worktree of each work item. |
 | `ingest/reminders/`, `lib/reminders/`, `components/reminders/` | Reminders: the scheduler that fires them and `notify-send` in ingest; the store, the Reminders tab and the alert in the browser. |
 | `types/trace.ts` | `TRACE_SOURCES`, the one list of provider ids. |
 | `scripts/` | The `agenthive` command, its tmux hook and pane scripts, the installer, and their bash tests. The Makefile only calls them. |

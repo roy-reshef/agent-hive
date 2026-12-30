@@ -39,8 +39,10 @@ export interface AutomationSettingDef extends Omit<AutomationSetting, 'value'> {
 /**
  * One tool rule, as --allowedTools takes it: a name, and a specifier in
  * brackets, such as "Bash(git diff:*)" or "mcp__linear__get_issue".
+ * WHY no "-" first: the runner passes each rule as a claude argument, and a
+ * rule that starts with "-" would be read as an option.
  */
-const TOOL_RULE = /^[A-Za-z0-9_*-]+(\([^()]+\))?$/;
+const TOOL_RULE = /^[A-Za-z0-9_*][A-Za-z0-9_*-]*(\([^()]+\))?$/;
 
 /**
  * Deny rules for the secrets in the home folder: the other Claude profile and
@@ -289,6 +291,18 @@ export function parseAutomationValue(def: AutomationSettingDef, raw: unknown): {
       return reason ? { error: reason } : { value: text };
     }
   }
+}
+
+/**
+ * The value of each setting of a profile, by key: the stored value, or the
+ * default.
+ *
+ * WHY: a stage takes this snapshot when it starts, and keeps it.
+ *
+ * @param stored - The stored values of the profile, by key
+ */
+export function automationValues(stored: ReadonlyMap<string, unknown>): Record<string, AutomationValue> {
+  return Object.fromEntries(automationSettingViews(stored).map((view) => [view.key, view.value]));
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   PROMPT_MAX_CHARS,
   automationSettingDef,
   automationSettingViews,
+  automationValues,
   parseAutomationValue,
   toolRules,
 } from './settings.js';
@@ -108,6 +109,7 @@ describe('parseAutomationValue', () => {
     expect(parseAutomationValue(def('plan.allowedTools'), ' Read \n\n Bash(git log:*)\nmcp__linear__get_issue '))
       .toEqual({ value: 'Read\nBash(git log:*)\nmcp__linear__get_issue' });
     expect(parseAutomationValue(def('plan.allowedTools'), 'Read Grep')).toEqual({ error: 'Not a tool rule: Read Grep' });
+    expect(parseAutomationValue(def('plan.disallowedTools'), '--dangerously-skip-permissions')).toHaveProperty('error');
     expect(parseAutomationValue(def('plan.allowedTools'), '')).toEqual({ value: '' });
   });
 
@@ -124,6 +126,15 @@ describe('parseAutomationValue', () => {
 describe('toolRules', () => {
   it('gives the non-blank lines, trimmed', () => {
     expect(toolRules(' Read\n\n Bash(git diff:*) \n')).toEqual(['Read', 'Bash(git diff:*)']);
+  });
+});
+
+describe('automationValues', () => {
+  it('gives every setting its stored value or its default', () => {
+    const values = automationValues(new Map<string, unknown>([['code.costCap', true]]));
+    expect(Object.keys(values)).toHaveLength(AUTOMATION_SETTINGS.length);
+    expect(values['code.costCap']).toBe(true);
+    expect(values['plan.permissionMode']).toBe('dontAsk');
   });
 });
 

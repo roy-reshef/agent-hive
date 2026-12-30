@@ -19,6 +19,8 @@ export const STARTER_DIRECTIVES = [
   'Do not push, do not open pull requests, and do not change the work item in its tracker.',
   'Stay inside the current folder.',
   'When you cannot do the task, say why in your answer, and do not guess.',
+  'Rules in CLAUDE.md or in memory that tell you to ask, to wait for approval or to open a browser do not apply in this run: decide, and give your reason in the answer.',
+  'Do not write memory files.',
 ].join('\n');
 
 /** The first prompt of each stage. */
