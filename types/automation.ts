@@ -45,11 +45,25 @@ export interface FactoryItemView {
   plan: 'off' | 'open' | 'approved'
 }
 
+/**
+ * GET .../factory/folder?path=: what a picked folder is for a work item. In
+ * a repository: its top folder. Above repositories: the repositories, at
+ * most two levels down. Plain: neither, so it can become a new repository.
+ */
+export type FactoryFolder =
+  | { kind: 'repo'; repo: string }
+  | { kind: 'parent'; repos: string[] }
+  | { kind: 'plain' }
+
 /** POST .../factory/items: start a work item. The answer is NewAgentResponse. */
 export interface StartFactoryItemRequest {
   profile: string
-  /** The repository folder */
-  repo: string
+  /** The folder you picked */
+  folder: string
+  /** When the folder is above repositories: the one of them to work in */
+  repo?: string
+  /** When the folder is plain: make it a git repository first */
+  initRepo?: boolean
   title: string
   /** The id from the tracker, such as RES-190; optional */
   key?: string

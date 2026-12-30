@@ -20,6 +20,7 @@ import {
   type AutomationValue,
 } from '../../types/automation.js';
 import { STARTER_DIRECTIVES, STARTER_PROMPTS } from './starter-prompts.js';
+import { WORKTREE_PARENT } from './worktree.js';
 
 /** Longest prompt. */
 export const PROMPT_MAX_CHARS = 20_000;
@@ -155,6 +156,11 @@ const LOOP_SETTINGS: AutomationSettingDef[] = ([
     kind: 'tools', default: SECRET_RULES.join('\n'),
   },
   {
+    key: 'loop.writeOnlyWorktree', label: 'Write only in the worktree',
+    note: 'The file tools of the loop agent and its agents cannot write outside the worktree of the item, in every permission mode. Shell commands are not limited by this.',
+    kind: 'switch', default: true,
+  },
+  {
     key: 'loop.prompt', label: 'Prompt',
     note: 'Runs the work item: it gives the work to its agents in turn, and it is the one agent that talks to you. It goes in the system prompt; the work item is the first prompt.',
     kind: 'prompt', default: STARTER_PROMPTS.loop,
@@ -177,7 +183,9 @@ function checkBranchPattern(text: string): string | null {
  * @param text - The folder
  */
 function checkFolder(text: string): string | null {
-  return text.startsWith('/') || text.startsWith('~/') ? null : 'Enter a full path, such as ~/.agenthive/worktrees';
+  return ['/', '~/', `${WORKTREE_PARENT}/`].some((start) => text.startsWith(start))
+    ? null
+    : `Enter a full path, or a path that starts with ${WORKTREE_PARENT}/`;
 }
 
 /**
@@ -221,8 +229,8 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   },
   {
     key: 'git.worktreeRoot', group: 'Git', label: 'Worktree folder',
-    note: 'Each work item gets its own git worktree in a folder here.',
-    kind: 'text', default: '~/.agenthive/worktrees', check: checkFolder,
+    note: `Each work item gets its own git worktree in a folder here. ${WORKTREE_PARENT} is the folder that holds the repository: there the item gets the same CLAUDE.md files of the folders above the repository as your own sessions.`,
+    kind: 'text', default: `${WORKTREE_PARENT}/.agenthive-worktrees`, check: checkFolder,
   },
   {
     key: 'work.intervalMinutes', group: 'Work agent', label: 'Interval', note: 'Time between two runs of the work agent.',

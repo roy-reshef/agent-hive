@@ -78,15 +78,21 @@ export function loopSubagents(values: AutomationValues): Record<string, Record<s
  * The extra claude arguments of a loop agent.
  *
  * WHY no allowed tools in bypassPermissions: that mode does not read them.
+ * WHY a Read rule for the work folder: the agents read your files there with
+ * no prompt. It is not a working folder (--add-dir), so the file tools do not
+ * write there (see loopSettings).
  *
- * @param values - The snapshot of the settings
+ * @param values  - The snapshot of the settings
+ * @param readDir - The folder above the repository that you picked, or null
  * @returns The arguments, or the reason they are too long
  */
-export function loopAgentArgs(values: AutomationValues): string[] | { error: string } {
+export function loopAgentArgs(values: AutomationValues, readDir: string | null = null): string[] | { error: string } {
   const mode = settingText(values, 'loop.permissionMode');
   const model = settingText(values, 'loop.model');
   const system = [settingText(values, 'directives').trim(), settingText(values, 'loop.prompt').trim()].filter(Boolean).join('\n\n');
-  const allowed = mode === 'bypassPermissions' ? [] : toolRules(settingText(values, 'loop.allowedTools'));
+  const allowed = mode === 'bypassPermissions'
+    ? []
+    : [...toolRules(settingText(values, 'loop.allowedTools')), ...(readDir ? [`Read(/${readDir}/**)`] : [])];
   const denied = [...toolRules(settingText(values, 'loop.disallowedTools')), ...ALWAYS_DENIED];
   const args = [
     '--permission-mode', mode,
@@ -103,15 +109,21 @@ export function loopAgentArgs(values: AutomationValues): string[] | { error: str
 
 /**
  * The --settings value of a loop agent: the SessionStart hook of every
- * AgentHive claude, and the gate of its item.
+ * AgentHive claude, the gate of its item, and the write block.
  *
- * @param repoRoot - The agenthive repo, which holds the hook scripts
- * @param gateUrl  - The gate route of the item in ingest
+ * WHY the write block (blockWritesOutsideWorkingDirectories): it holds in
+ * every permission mode, bypassPermissions too, so the file tools change
+ * only the worktree, not your checkout or your work files.
+ *
+ * @param repoRoot          - The agenthive repo, which holds the hook scripts
+ * @param gateUrl           - The gate route of the item in ingest
+ * @param writeOnlyWorktree - The "Write only in the worktree" setting
  */
-export function loopSettings(repoRoot: string, gateUrl: string): string {
-  const settings = JSON.parse(hookSettings(repoRoot)) as { hooks: Record<string, unknown> };
+export function loopSettings(repoRoot: string, gateUrl: string, writeOnlyWorktree: boolean): string {
+  const settings = JSON.parse(hookSettings(repoRoot)) as { hooks: Record<string, unknown>; permissions?: Record<string, unknown> };
   const command = `bash ${shellQuote(path.join(repoRoot, 'scripts', 'agenthive-gate.sh'))} ${shellQuote(gateUrl)}`;
   settings.hooks.PreToolUse = [{ matcher: GATE_MATCHER, hooks: [{ type: 'command', command, timeout: 30 }] }];
+  if (writeOnlyWorktree) settings.permissions = { blockWritesOutsideWorkingDirectories: true };
   return JSON.stringify(settings);
 }
 
@@ -121,6 +133,8 @@ export interface ItemText {
   title: string;
   link: string;
   details: string;
+  /** The folder above the repository that you picked, or null */
+  readDir?: string | null;
 }
 
 /**
@@ -129,7 +143,12 @@ export interface ItemText {
  * @param item - The id, title, link and details of the item
  */
 export function itemPrompt(item: ItemText): string {
-  const head = [`Id: ${item.key}`, `Title: ${item.title}`, ...(item.link ? [`Link: ${item.link}`] : [])].join('\n');
+  const head = [
+    `Id: ${item.key}`,
+    `Title: ${item.title}`,
+    ...(item.link ? [`Link: ${item.link}`] : []),
+    ...(item.readDir ? [`Work folder (to read): ${item.readDir}`] : []),
+  ].join('\n');
   return agentPrompt('', [{ heading: 'Work item', text: head }, { heading: 'Details', text: item.details }]);
 }
 

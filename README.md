@@ -117,8 +117,10 @@ The **Reminders** tab of the bottom panel lists your reminders: the due ones fir
 
 ### Software factory
 
-- **Work item**: the "+" dialog also starts a work item: a title, and if you want an id (such as a ticket key), a link and details, in a repository that you pick. AgentHive makes a git worktree on a new branch from the main branch, and starts the item's **loop agent** in it.
+- **Work item**: the "+" dialog also starts a work item: a title, and if you want an id (such as a ticket key), a link and details. Pick a repository, or the folder that you work in: when it holds repositories, you choose one of them, and the agents can also read the files of the folder. A folder with no repository can become one (git init and an empty first commit), but only when you ask. AgentHive makes a git worktree on a new branch from the main branch, next to the repository, and starts the item's **loop agent** in it.
+- **Your instructions come along**: the worktree sits next to the repository, so the loop agent and its agents load the same CLAUDE.md files as your own sessions there. CLAUDE.local.md and the other instruction files that git ignores are copied into the worktree.
 - **Loop agent**: one claude in agenthive tmux runs the whole item, so it has a left nav icon (with a factory sign), a bee, Message center cards and a terminal, as every agent has. It gives the work to its four subagents: sanitizer, planner, coder and reviewer. Their prompts, tools, models and turn limits are in Settings > Automation.
+- **Write only in the worktree**: the file tools of the agents cannot write outside the worktree, in every permission mode (a switch in Settings > Automation).
 - **Gate**: AgentHive checks each call of the loop agent. The loop agent cannot change files or run commands itself, and can call only its four agents. The coder starts only after you click **Approve plan** at the top of the item's session page (you can turn this off), and at most the rounds of code and review that you set.
 - No agent pushes: git push is denied in every permission mode.
 
@@ -157,7 +159,7 @@ Each Claude config dir is one **profile**. With two or more profiles, the header
 | Notifications | Which events notify you, the wait before a notification, sound, and how much detail shows | This browser |
 | Plan usage | Turn on Live usage refresh (off by default) to show live plan usage instead of the reading Claude Code last saved | This browser |
 | Session cleanup | How many days Claude Code keeps transcripts, for each profile (`cleanupPeriodDays`) | The profile's `settings.json` |
-| Automation | The software factory of each profile: the work agent prompt and its interval; the prompt, model, permission mode (with an "allow all tools, no checks" choice) and allowed and denied tools of the loop agent of a work item; the model, tools, turn limit and prompt of its sanitizer, planner, coder and reviewer; the AgentHive directives; the limits; the plan approval; and the git branch and worktree folder. The work agent is off by default. A change needs terminal control (`agenthive serve`). | The AgentHive database |
+| Automation | The software factory of each profile: the work agent prompt and its interval; the prompt, model, permission mode (with an "allow all tools, no checks" choice) and allowed and denied tools of the loop agent of a work item, and whether its file tools write only in the worktree; the model, tools, turn limit and prompt of its sanitizer, planner, coder and reviewer; the AgentHive directives; the limits; the plan approval; and the git branch and worktree folder. The work agent is off by default. A change needs terminal control (`agenthive serve`). | The AgentHive database |
 
 ## Install
 
@@ -256,7 +258,7 @@ For `make deps`, `make dev`, `make test`, `make typecheck`, `make lint` and `mak
 | --- | --- | --- |
 | `~/.agenthive/ingest.db` | The index of the session files | Yes, from the session files |
 | same file | Notes, pins, reminders, the metrics log, the automation settings and the work items | No |
-| `~/.agenthive/worktrees/` (the Worktree folder setting) | One git worktree for each work item, on its own branch | No; its commits stay on the branch in the repository |
+| `.agenthive-worktrees/` next to the repository (the Worktree folder setting) | One git worktree for each work item, on its own branch | No; its commits stay on the branch in the repository |
 | `~/.agenthive/pinned/` | Transcript copies of pinned missions | No |
 | `~/.agenthive/serve.log` | The log of the background dashboard | Not needed |
 | The browser's localStorage | Notification settings, muted and seen sessions, panel sizes | No |
@@ -323,7 +325,7 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 - It reads the session files, which hold your prompts, code and tool output, and copies their content into the database.
 - It changes one value in Claude Code's files: `cleanupPeriodDays`, when you save it in Settings.
 - It creates a folder where you ask for one with New folder in the New agent dialog. It does not rename or delete folders.
-- For a work item, it creates a git branch and worktree in the repository that you pick, and starts a claude there with the permission mode and tools of Settings > Automation. It does not push, and it does not delete worktrees or branches.
+- For a work item, it creates a git branch and worktree of the repository that you pick, copies the instruction files that git ignores into it, and starts a claude there with the permission mode and tools of Settings > Automation. When you ask, it first makes a folder a git repository. It does not push, and it does not delete worktrees or branches.
 - It runs `notify-send` to show a reminder as a desktop notification when no dashboard tab is open.
 
 **What protects it**

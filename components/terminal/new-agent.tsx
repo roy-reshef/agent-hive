@@ -8,8 +8,10 @@
  * for its model and its first task, both optional. Claude starts in the
  * agenthive tmux server (BFF POST /agents), and the New agent page of its tmux
  * session opens. A work item (BFF POST /factory/items) takes a title, and
- * optionally an id, a link and details. Its loop agent starts in a new
- * worktree of the chosen repository, with the settings of Settings >
+ * optionally an id, a link and details. Under the folder browser it shows
+ * the repository of the folder, a choice of the repositories below it, or a
+ * switch that makes the folder a new repository. Its loop agent starts in a
+ * new worktree of that repository, with the settings of Settings >
  * Automation, and opens on the same New agent page. That page asks for the status until claude has a session. A shell
  * (BFF POST /shells) opens on its shell page, and the left bar lists it
  * while it runs (see sidebar-shells.tsx).
@@ -32,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { fetchToolApi, toolUrl } from '@/lib/agent-tools/client/api'
 import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/polling'
 import type { AgentToolId } from '@/lib/agent-tools/types'
+import type { FactoryFolder } from '@/types/automation'
 import { AGENT_MODELS, AGENT_PROMPT_MAX_CHARS, type AgentModel, type NewAgentResponse, type NewAgentStatus } from '@/types/terminal'
 
 /** What the dialog starts: a claude, a plain shell, or the loop agent of a work item. */
@@ -145,6 +148,88 @@ export function useRecentDirs(toolId: string, profile: string): string[] {
   return dirs.profile === profile ? dirs.dirs : []
 }
 
+/** What the dialog knows about the chosen folder of a work item. */
+type FolderAnswer = FactoryFolder | { kind: 'error'; error: string }
+
+/**
+ * Hook: what the chosen folder is for a work item (BFF GET /factory/folder).
+ * Null while it loads, and while the dialog does not start a work item.
+ *
+ * @param toolId - Current tool
+ * @param folder - The chosen folder
+ * @param active - True when the dialog starts a work item
+ */
+export function useFactoryFolder(toolId: string, folder: string, active: boolean): FolderAnswer | null {
+  const [found, setFound] = useState<{ folder: string; answer: FolderAnswer } | null>(null)
+  useEffect(() => {
+    if (!active || !folder) return
+    let alive = true
+    fetchToolApi<FactoryFolder>(toolId, '/factory/folder', { path: folder }, { cache: 'no-store' })
+      .then((answer) => { if (alive) setFound({ folder, answer }) })
+      .catch((err: Error) => { if (alive) setFound({ folder, answer: { kind: 'error', error: err.message || 'Could not read the folder' } }) })
+    return () => { alive = false }
+  }, [toolId, folder, active])
+  return active && found?.folder === folder ? found.answer : null
+}
+
+/**
+ * A path below a folder, relative to it; else the path as it is.
+ *
+ * @param target - The path
+ * @param folder - The folder
+ */
+function below(target: string, folder: string): string {
+  return target.startsWith(`${folder}/`) ? target.slice(folder.length + 1) : target
+}
+
+/**
+ * Where a work item works, under the folder browser: the repository of the
+ * chosen folder, a choice of the repositories below it, or a switch that
+ * makes the folder a new repository.
+ *
+ * WHY a switch that you must turn on: git init changes your folder, so it
+ * happens only when you ask, and only for the folder that you asked it for.
+ *
+ * @param folder   - The chosen folder
+ * @param found    - What the folder is; null while it loads
+ * @param repo     - The chosen repository below the folder
+ * @param onRepo   - Gets the repository that you choose
+ * @param initRepo - True when you asked to make the folder a repository
+ * @param onInit   - Gets the new value of that switch
+ */
+function ItemPlace({ folder, found, repo, onRepo, initRepo, onInit }: {
+  folder: string
+  found: FolderAnswer | null
+  repo: string
+  onRepo: (repo: string) => void
+  initRepo: boolean
+  onInit: (on: boolean) => void
+}) {
+  const repoId = useId()
+  if (!found) return <div className="new-agent-note">Looking for a git repository…</div>
+  if (found.kind === 'error') return <div className="new-agent-note is-error">{found.error}</div>
+  if (found.kind === 'repo') {
+    return <div className="new-agent-note">Repository <span className="dir-chosen-path">{found.repo}</span></div>
+  }
+  if (found.kind === 'parent') {
+    return (
+      <div className="new-agent-field">
+        <label className="new-agent-label" htmlFor={repoId}>Repository</label>
+        <select id={repoId} className="new-agent-input" value={repo} onChange={(event) => onRepo(event.target.value)}>
+          {found.repos.map((each) => <option key={each} value={each}>{below(each, folder)}</option>)}
+        </select>
+        <span className="new-agent-note">The agents work in a worktree of this repository, and can read the files of the folder.</span>
+      </div>
+    )
+  }
+  return (
+    <label className="new-agent-check">
+      <input type="checkbox" checked={initRepo} onChange={(event) => onInit(event.target.checked)} />
+      This folder is not a git repository. Make it one: git init and an empty first commit.
+    </label>
+  )
+}
+
 /**
  * Hook: the status of a new claude, asked again until its session is ready
  * or its tmux session ended. Null until the first answer.
@@ -200,10 +285,17 @@ export function NewAgentDialog({
   const [model, setModel] = useState<AgentModel | ''>('')
   const [task, setTask] = useState('')
   const [item, setItem] = useState({ title: '', key: '', link: '' })
+  const found = useFactoryFolder(toolId, cwd, kind === 'item')
+  const [repoChoice, setRepoChoice] = useState('')
+  const repo = found?.kind === 'parent' ? (found.repos.includes(repoChoice) ? repoChoice : found.repos[0]) : ''
+  // The folder that you asked to make a repository; the switch is off for any other folder.
+  const [initFor, setInitFor] = useState('')
+  const initRepo = found?.kind === 'plain' && initFor === cwd
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
 
-  const blocked = starting || folder.naming || !profile || !cwd || (kind === 'item' && !item.title.trim())
+  const itemBlocked = !item.title.trim() || !found || found.kind === 'error' || (found.kind === 'plain' && !initRepo)
+  const blocked = starting || folder.naming || !profile || !cwd || (kind === 'item' && itemBlocked)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -215,7 +307,7 @@ export function NewAgentDialog({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(kind === 'item'
-          ? { profile, repo: cwd, cols: 120, rows: 32, ...item, details: task }
+          ? { profile, folder: cwd, cols: 120, rows: 32, ...item, details: task, ...(repo && { repo }), ...(initRepo && { initRepo }) }
           : {
               profile, cwd, cols: 120, rows: 32,
               ...(kind === 'claude' && model && { model }),
@@ -245,7 +337,7 @@ export function NewAgentDialog({
       className="new-agent-backdrop"
       onPointerDown={(event) => { if (event.target === event.currentTarget && !task.trim() && !item.title.trim()) onClose() }}
     >
-      <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit} onKeyDown={onKeyDown}>
+      <form className={cn('new-agent-dialog', kind === 'item' && 'is-item')} role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit} onKeyDown={onKeyDown}>
         <div className="new-agent-title">{text.title}</div>
         <div className="new-agent-choices">
           <Choice
@@ -269,6 +361,14 @@ export function NewAgentDialog({
           onMove={(change) => setMoved((prev) => change(prev ?? firstState(dirs[0])))}
         />
         {kind === 'item' && (<>
+          <ItemPlace
+            folder={cwd}
+            found={found}
+            repo={repo}
+            onRepo={setRepoChoice}
+            initRepo={initRepo}
+            onInit={(on) => setInitFor(on ? cwd : '')}
+          />
           <div className="new-agent-field">
             <label className="new-agent-label" htmlFor={titleId}>Title</label>
             <input
@@ -315,7 +415,7 @@ export function NewAgentDialog({
               rows={3}
               maxLength={AGENT_PROMPT_MAX_CHARS}
               placeholder={kind === 'item'
-                ? 'What to do. The loop agent works in a new worktree of the chosen repository. Ctrl+Enter starts.'
+                ? 'What to do. The loop agent works in a new worktree of the repository. Ctrl+Enter starts.'
                 : 'What claude does first. Empty: it waits for you. Ctrl+Enter starts.'}
               value={task}
               autoFocus={kind === 'claude'}

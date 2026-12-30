@@ -578,6 +578,24 @@
   resize: vertical;
 }
 
+/* A line under the folder browser of a work item: its repository, or why there is none. */
+.new-agent-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.new-agent-note.is-error {
+  color: var(--destructive);
+}
+
+/* The switch that makes a plain folder a repository for a work item. */
+.new-agent-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
 /* Two short fields side by side: the id and the link of a work item. */
 .new-agent-pair {
   display: grid;
@@ -589,7 +607,8 @@
    WHY a fixed pane height: the dialog does not jump when you open a folder
    with more or fewer folders in it. Only the panes scroll.
    WHY 88vh - 354px: the dialog's largest height minus its other rows, so
-   Start stays in view in a low window. */
+   Start stays in view in a low window. A work item has more rows
+   (repository, title, id and link, details): 88vh - 584px. */
 .dir-picker {
   min-width: 0;
 }
@@ -699,6 +718,10 @@ div.dir-path {
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: var(--r-inner);
+}
+
+.new-agent-dialog.is-item .dir-panes {
+  height: clamp(180px, 88vh - 584px, 340px);
 }
 
 .dir-places {

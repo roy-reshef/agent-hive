@@ -80,6 +80,11 @@ describe('loopAgentArgs', () => {
     expect(after(args, '--disallowedTools')).toContain('Bash(git push:*)');
   });
 
+  it('lets the agents read the picked work folder, except in bypassPermissions, which reads no rules', () => {
+    expect(after(loopAgentArgs(defaults, '/w/work') as string[], '--allowedTools')).toContain('Read(//w/work/**)');
+    expect(loopAgentArgs({ ...defaults, 'loop.permissionMode': 'bypassPermissions' }, '/w/work')).not.toContain('--allowedTools');
+  });
+
   it('leaves out an empty system prompt', () => {
     expect(argsOf({ ...defaults, directives: ' ', 'loop.prompt': '' })).not.toContain('--append-system-prompt');
   });
@@ -92,13 +97,18 @@ describe('loopAgentArgs', () => {
 
 describe('loopSettings', () => {
   it('keeps the SessionStart hook and adds the gate for the calls it checks', () => {
-    const settings = JSON.parse(loopSettings('/repo', 'http://127.0.0.1:8078/api/v1/factory/items/a-1/gate'));
+    const settings = JSON.parse(loopSettings('/repo', 'http://127.0.0.1:8078/api/v1/factory/items/a-1/gate', false));
+    expect(settings.permissions).toBeUndefined();
     expect(settings.hooks.SessionStart).toEqual(JSON.parse(hookSettings('/repo')).hooks.SessionStart);
     expect(settings.hooks.PreToolUse).toEqual([{
       matcher: GATE_MATCHER,
       hooks: [{ type: 'command', command: "bash /repo/scripts/agenthive-gate.sh 'http://127.0.0.1:8078/api/v1/factory/items/a-1/gate'", timeout: 30 }],
     }]);
     for (const tool of ['Agent', 'Bash', 'Edit', 'Write', 'NotebookEdit']) expect(new RegExp(`^(${GATE_MATCHER})$`).test(tool), tool).toBe(true);
+  });
+
+  it('blocks writes outside the worktree when the setting is on', () => {
+    expect(JSON.parse(loopSettings('/repo', 'http://x/gate', true)).permissions).toEqual({ blockWritesOutsideWorkingDirectories: true });
   });
 });
 
@@ -107,6 +117,7 @@ describe('itemPrompt', () => {
     expect(itemPrompt({ key: 'RES-1', title: 'Add a button', link: 'https://x/RES-1', details: 'On the home page.' }))
       .toBe('## Work item\n\nId: RES-1\nTitle: Add a button\nLink: https://x/RES-1\n\n## Details\n\nOn the home page.');
     expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '' })).toBe('## Work item\n\nId: a-1\nTitle: T');
+    expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '', readDir: '/w/work' })).toBe('## Work item\n\nId: a-1\nTitle: T\nWork folder (to read): /w/work');
   });
 });
 

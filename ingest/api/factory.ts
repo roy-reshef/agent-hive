@@ -1,15 +1,19 @@
 /**
  * Software factory API: the work items and the gate of their loop agents.
  *
+ *   GET  /api/v1/factory/folder?path=            what a picked folder is (FactoryFolder)
  *   POST /api/v1/factory/items                   start a work item (StartFactoryItemRequest); { name, id }
  *   POST /api/v1/factory/items/:id/approve-plan  approve its plan, and tell its loop agent (ApprovePlanResponse)
  *   POST /api/v1/factory/items/:id/gate          the gate hook of its loop agent: hook input in, hook answer out
  *
- * WHAT: a start makes the item's worktree from the main branch of the
- * repository, stores the item, and starts its loop agent in the agenthive
- * tmux server, in the worktree, with its agents and its gate.
- * WHY the first two need the control token: one starts a claude that changes
- * code, the other lets the coder start.
+ * WHAT: a start finds the repository of the picked folder (or makes one when
+ * you ask), makes the item's worktree from its main branch, copies the
+ * instruction files that git ignores, stores the item, and starts its loop
+ * agent in the agenthive tmux server, in the worktree, with its agents and
+ * its gate.
+ * WHY the first three need the control token: the folder route shows the
+ * folders of this machine, the start runs a claude that changes code, and
+ * the approval lets the coder start.
  * WHY the gate needs no token: the hook in the pane has none (the pane env is
  * clean, see terminal/shell.ts). The gate approves nothing: it only answers,
  * and counts the starts of the coder.
@@ -37,7 +41,7 @@ import {
 import { gateAnswer, gateDecision, parseGateCall } from '../automation/gate.js';
 import { itemPrompt, loopAgentArgs, loopSettings, loopTmuxName, newItemId } from '../automation/loop-agent.js';
 import { automationValues } from '../automation/settings.js';
-import { ensureWorktree, itemBranch, itemFolder } from '../automation/worktree.js';
+import { copyLocalInstructions, ensureWorktree, folderKind, initRepo, itemBranch, itemFolder } from '../automation/worktree.js';
 import { getProfilePlanUsage, type UsageWindow } from '../usage/plan-usage.js';
 import { CONTROL_TOKEN_HEADER, controlTokenFromEnv, tmuxSocketFromEnv, tokenMatches } from '../terminal/control.js';
 import { profileConfigDir, resolveAgentDir, startAgentSession, type AgentTarget } from '../terminal/agent.js';
@@ -46,7 +50,7 @@ import { listSessionPanes, tmuxEnv, type SessionPane } from '../terminal/tmux.js
 import { sendStopRequest } from '../terminal/job-cancel.js';
 import { listProfiles } from './profiles.js';
 import { parseCells } from './terminal.js';
-import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse } from '../../types/automation.js';
+import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse, type FactoryFolder } from '../../types/automation.js';
 import { AGENT_PROMPT_MAX_CHARS } from '../../types/terminal.js';
 
 const execFileAsync = promisify(execFile);
@@ -69,8 +73,14 @@ export interface FactoryDeps {
   home: string;
   /** True when a path is a folder */
   isDir: (dir: string) => boolean;
-  /** Make the worktree of an item, or use it again (see automation/worktree.ts) */
+  /** What a picked folder is for a work item (see automation/worktree.ts) */
+  folderKind: (folder: string) => Promise<FactoryFolder>;
+  /** Make a folder a git repository with an empty first commit */
+  initRepo: (folder: string) => Promise<void>;
+  /** Make the worktree of an item, or use it again */
   ensureWorktree: (repo: string, folder: string, branch: string) => Promise<unknown>;
+  /** Copy the instruction files that git ignores into the worktree */
+  copyInstructions: (repo: string, worktree: string) => Promise<unknown>;
   /** Start a claude in tmux; rejects when tmux fails */
   startAgent: (target: AgentTarget, size: { cols: number; rows: number }) => Promise<void>;
   /** Session id -> pane of the tagged panes */
@@ -116,7 +126,10 @@ export function defaultFactoryDeps(env: NodeJS.ProcessEnv = process.env): Factor
     profiles: listProfiles,
     home: os.homedir(),
     isDir: isDirectory,
+    folderKind,
+    initRepo,
     ensureWorktree,
+    copyInstructions: copyLocalInstructions,
     startAgent: (target, size) => startAgentSession(target, size, { socket, repoRoot, env, run, writeEnvFile, removeFile }),
     listPanes: () => listSessionPanes(socket),
     sendPrompt: (paneId, text) => sendStopRequest(paneId, text, {
@@ -161,6 +174,41 @@ export function parseItemFields(body: Record<string, unknown>): ItemFields | { e
   return fields;
 }
 
+/** Where a work item works. */
+interface ItemPlace {
+  /** The repository of the worktree */
+  repo: string;
+  /** The picked folder above the repository, which the agents may read; or null */
+  readDir: string | null;
+  /** Make the repository first */
+  initRepo: boolean;
+}
+
+/**
+ * Where a new work item works, from the folder you picked.
+ *
+ * WHAT: in a repository, its top folder. Above repositories, the one that
+ * you chose, and the picked folder to read. In neither, the folder itself,
+ * only when you asked to make it a repository.
+ * WHY the chosen repository must be in the list: only a repository below the
+ * picked folder can be the place, not any path that the request names.
+ *
+ * @param found  - What the picked folder is (folderKind)
+ * @param folder - The picked folder
+ * @param body   - The request body, for repo and initRepo
+ */
+export function itemPlace(found: FactoryFolder, folder: string, body: Record<string, unknown>): ItemPlace | { error: string } {
+  if (found.kind === 'repo') return { repo: found.repo, readDir: null, initRepo: false };
+  if (found.kind === 'parent') {
+    return typeof body.repo === 'string' && found.repos.includes(body.repo)
+      ? { repo: body.repo, readDir: folder, initRepo: false }
+      : { error: 'Pick the repository of the work item' };
+  }
+  return body.initRepo === true
+    ? { repo: folder, readDir: null, initRepo: true }
+    : { error: 'This folder is not a git repository' };
+}
+
 /**
  * The factory routes.
  *
@@ -178,6 +226,14 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     return null;
   };
 
+  routes.get('/api/v1/factory/folder', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const folder = resolveAgentDir(c.req.query('path'), deps.home, deps.isDir);
+    if ('error' in folder) return c.json({ error: folder.error }, 400);
+    return c.json(await deps.folderKind(folder.dir) satisfies FactoryFolder);
+  });
+
   routes.post('/api/v1/factory/items', async (c) => {
     const denied = deny(c);
     if (denied) return denied;
@@ -189,8 +245,10 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     const profile = deps.profiles().find((each) => each.name === body.profile);
     const config = profileConfigDir(body.profile, deps.profiles());
     if (!profile || 'error' in config) return c.json({ error: 'error' in config ? config.error : 'Unknown profile' }, 400);
-    const repo = resolveAgentDir(body.repo, deps.home, deps.isDir);
-    if ('error' in repo) return c.json({ error: repo.error }, 400);
+    const picked = resolveAgentDir(body.folder, deps.home, deps.isDir);
+    if ('error' in picked) return c.json({ error: picked.error }, 400);
+    const place = itemPlace(await deps.folderKind(picked.dir), picked.dir, body);
+    if ('error' in place) return c.json({ error: place.error }, 400);
     const fields = parseItemFields(body);
     if ('error' in fields) return c.json({ error: fields.error }, 400);
 
@@ -208,29 +266,35 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     if (usage !== null && usage > usageLimit) {
       return c.json({ error: `The 5-hour plan usage of this profile is ${usage}%, above the limit of ${usageLimit}% (Settings > Automation > Limits).` }, 409);
     }
-    const args = loopAgentArgs(values);
+    const args = loopAgentArgs(values, place.readDir);
     if ('error' in args) return c.json({ error: args.error }, 400);
 
     const id = newItemId(fields.key || fields.title, deps.random());
-    const folder = itemFolder(String(values['git.worktreeRoot']), profile.name, id, deps.home);
+    const worktree = itemFolder(String(values['git.worktreeRoot']), place.repo, id, deps.home);
     const branch = itemBranch(String(values['git.branchPattern']), id);
     try {
-      await deps.ensureWorktree(repo.dir, folder, branch);
+      if (place.initRepo) await deps.initRepo(place.repo);
+    } catch (err) {
+      return c.json({ error: `Could not make the git repository: ${(err as Error).message}` }, 400);
+    }
+    try {
+      await deps.ensureWorktree(place.repo, worktree, branch);
+      await deps.copyInstructions(place.repo, worktree);
     } catch (err) {
       return c.json({ error: `Could not make the worktree: ${(err as Error).message}` }, 400);
     }
     const name = loopTmuxName(id);
     insertFactoryItem(db, {
       id, profile: profile.name, key: fields.key || id, title: fields.title, link: fields.link,
-      repo: repo.dir, folder, branch, tmuxSession: name, createdAt: deps.now().toISOString(), planApprovedAt: null, coderRuns: 0,
+      repo: place.repo, folder: worktree, branch, tmuxSession: name, createdAt: deps.now().toISOString(), planApprovedAt: null, coderRuns: 0,
     });
     try {
       await deps.startAgent({
         name,
-        cwd: folder,
+        cwd: worktree,
         configDir: config.configDir,
-        prompt: itemPrompt({ key: fields.key || id, title: fields.title, link: fields.link, details: fields.details }),
-        settings: loopSettings(deps.repoRoot, deps.gateUrl(id)),
+        prompt: itemPrompt({ key: fields.key || id, title: fields.title, link: fields.link, details: fields.details, readDir: place.readDir }),
+        settings: loopSettings(deps.repoRoot, deps.gateUrl(id), values['loop.writeOnlyWorktree'] === true),
         args,
       }, { cols, rows });
     } catch {

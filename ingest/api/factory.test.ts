@@ -2,7 +2,8 @@
  * Software factory API tests (routes and the item store)
  *
  * WHY: a start runs a claude that changes code, so it needs the control token
- * and must keep to the limits. The plan approval must be stored and reach the
+ * and must keep to the limits. It may work only in a repository of the
+ * picked folder, and make a plain folder a repository only when you ask. The plan approval must be stored and reach the
  * loop agent. The gate must stop the coder until the approval, count its
  * starts, and stop every call of an item AgentHive does not know. A rebuild
  * of the index must keep the items.
@@ -20,7 +21,8 @@ import { factoryItemView, getFactoryItem, type FactoryItem } from '../db/factory
 import { CONTROL_TOKEN_HEADER } from '../terminal/control.js';
 import type { AgentTarget } from '../terminal/agent.js';
 import type { SessionPane } from '../terminal/tmux.js';
-import { PLAN_APPROVED_TEXT, createFactoryRoutes, fiveHourPercent, parseItemFields, type FactoryDeps } from './factory.js';
+import { PLAN_APPROVED_TEXT, createFactoryRoutes, fiveHourPercent, itemPlace, parseItemFields, type FactoryDeps } from './factory.js';
+import type { FactoryFolder } from '../../types/automation.js';
 
 const TOKEN = 'a'.repeat(32);
 const PROFILE = { name: 'personal', root: '/h/.claude-personal/projects' };
@@ -46,8 +48,14 @@ function fakeDeps(overrides: Partial<FactoryDeps> = {}) {
     token: TOKEN,
     profiles: () => [PROFILE],
     home: '/h',
-    isDir: (dir) => dir === '/w/app',
+    isDir: (dir) => ['/w/app', '/w/work', '/w/new'].includes(dir),
+    folderKind: vi.fn(async (folder: string): Promise<FactoryFolder> => {
+      if (folder === '/w/app') return { kind: 'repo', repo: '/w/app' };
+      return folder === '/w/work' ? { kind: 'parent', repos: ['/w/work/app'] } : { kind: 'plain' };
+    }),
+    initRepo: vi.fn(async () => undefined),
     ensureWorktree: vi.fn(async () => ({ created: true })),
+    copyInstructions: vi.fn(async () => []),
     startAgent: async (target, size) => {
       started.push({ target, size });
       panes.set(`s-${panes.size}`, { paneId: '%7', tmuxSession: target.name, createdAtMs: 0, previousSessionIds: [] });
@@ -76,7 +84,32 @@ function post(path: string, body: unknown, token: string | null = TOKEN): Reques
   });
 }
 
-const START = { profile: 'personal', repo: '/w/app', title: 'Add a button', key: 'RES-1', details: 'On the home page.' };
+const START = { profile: 'personal', folder: '/w/app', title: 'Add a button', key: 'RES-1', details: 'On the home page.' };
+
+describe('itemPlace', () => {
+  it('takes the repository, a listed repository below the folder, or a plain folder only on request', () => {
+    expect(itemPlace({ kind: 'repo', repo: '/w/app' }, '/w/app/src', {})).toEqual({ repo: '/w/app', readDir: null, initRepo: false });
+    const parent: FactoryFolder = { kind: 'parent', repos: ['/w/work/app'] };
+    expect(itemPlace(parent, '/w/work', { repo: '/w/work/app' })).toEqual({ repo: '/w/work/app', readDir: '/w/work', initRepo: false });
+    expect(itemPlace(parent, '/w/work', { repo: '/etc' })).toEqual({ error: 'Pick the repository of the work item' });
+    expect(itemPlace({ kind: 'plain' }, '/w/new', {})).toEqual({ error: 'This folder is not a git repository' });
+    expect(itemPlace({ kind: 'plain' }, '/w/new', { initRepo: true })).toEqual({ repo: '/w/new', readDir: null, initRepo: true });
+  });
+});
+
+describe('GET /api/v1/factory/folder', () => {
+  const get = (path: string, token: string | null = TOKEN) => new Request(`http://ingest/api/v1/factory/folder?path=${encodeURIComponent(path)}`, {
+    headers: token ? { [CONTROL_TOKEN_HEADER]: token } : {},
+  });
+
+  it('says what the folder is, with the token only', async () => {
+    const { deps } = fakeDeps();
+    const routes = createFactoryRoutes(deps);
+    expect(await (await routes.fetch(get('/w/work'))).json()).toEqual({ kind: 'parent', repos: ['/w/work/app'] });
+    expect((await routes.fetch(get('/w/none'))).status).toBe(400);
+    expect((await routes.fetch(get('/w/work', null))).status).toBe(401);
+  });
+});
 
 describe('parseItemFields', () => {
   it('trims the fields and needs a title', () => {
@@ -102,12 +135,17 @@ describe('POST /api/v1/factory/items', () => {
     const res = await createFactoryRoutes(deps).fetch(post('/api/v1/factory/items', START));
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ name: 'claude-factory-RES-1-ab12', id: 'RES-1-ab12' });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/w/app', '/h/.agenthive/worktrees/personal/RES-1-ab12', 'factory/RES-1-ab12');
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/w/app', '/w/.agenthive-worktrees/RES-1-ab12', 'factory/RES-1-ab12');
+    expect(deps.copyInstructions).toHaveBeenCalledWith('/w/app', '/w/.agenthive-worktrees/RES-1-ab12');
+    expect(deps.initRepo).not.toHaveBeenCalled();
     const { target } = started[0];
-    expect(target).toMatchObject({ name: 'claude-factory-RES-1-ab12', cwd: '/h/.agenthive/worktrees/personal/RES-1-ab12', configDir: '/h/.claude-personal' });
+    expect(target).toMatchObject({ name: 'claude-factory-RES-1-ab12', cwd: '/w/.agenthive-worktrees/RES-1-ab12', configDir: '/h/.claude-personal' });
     expect(target.prompt).toContain('Id: RES-1\nTitle: Add a button');
+    expect(target.prompt).not.toContain('Work folder');
     expect(target.args).toContain('--agents');
-    expect(JSON.parse(target.settings!).hooks.PreToolUse[0].hooks[0].command).toContain('/api/v1/factory/items/RES-1-ab12/gate');
+    const settings = JSON.parse(target.settings!);
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toContain('/api/v1/factory/items/RES-1-ab12/gate');
+    expect(settings.permissions).toEqual({ blockWritesOutsideWorkingDirectories: true });
     expect(getFactoryItem(getDatabase(), 'RES-1-ab12')).toMatchObject({ key: 'RES-1', tmuxSession: 'claude-factory-RES-1-ab12', planApprovedAt: null });
   });
 
@@ -120,9 +158,32 @@ describe('POST /api/v1/factory/items', () => {
 
   it('refuses an unknown profile, a missing folder and no title', async () => {
     const { deps } = fakeDeps();
-    for (const body of [{ ...START, profile: 'nope' }, { ...START, repo: '/w/none' }, { ...START, title: '' }]) {
+    for (const body of [{ ...START, profile: 'nope' }, { ...START, folder: '/w/none' }, { ...START, title: '' }]) {
       expect((await createFactoryRoutes(deps).fetch(post('/api/v1/factory/items', body))).status).toBe(400);
     }
+  });
+
+  it('works in the repository that you chose below the picked folder, and lets its agents read that folder', async () => {
+    const { deps, started } = fakeDeps();
+    const routes = createFactoryRoutes(deps);
+    expect((await routes.fetch(post('/api/v1/factory/items', { ...START, folder: '/w/work' }))).status).toBe(400);
+    expect((await routes.fetch(post('/api/v1/factory/items', { ...START, folder: '/w/work', repo: '/etc' }))).status).toBe(400);
+    expect((await routes.fetch(post('/api/v1/factory/items', { ...START, folder: '/w/work', repo: '/w/work/app' }))).status).toBe(201);
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/w/work/app', '/w/work/.agenthive-worktrees/RES-1-ab12', 'factory/RES-1-ab12');
+    expect(started[0].target.prompt).toContain('Work folder (to read): /w/work');
+    expect(started[0].target.args).toContain('Read(//w/work/**)');
+    expect(getFactoryItem(getDatabase(), 'RES-1-ab12')).toMatchObject({ repo: '/w/work/app' });
+  });
+
+  it('makes a plain folder a git repository only when you ask', async () => {
+    const { deps } = fakeDeps();
+    const routes = createFactoryRoutes(deps);
+    const refused = await routes.fetch(post('/api/v1/factory/items', { ...START, folder: '/w/new' }));
+    expect(await refused.json()).toEqual({ error: 'This folder is not a git repository' });
+    expect(deps.initRepo).not.toHaveBeenCalled();
+    expect((await routes.fetch(post('/api/v1/factory/items', { ...START, folder: '/w/new', initRepo: true }))).status).toBe(201);
+    expect(deps.initRepo).toHaveBeenCalledWith('/w/new');
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/w/new', '/w/.agenthive-worktrees/RES-1-ab12', 'factory/RES-1-ab12');
   });
 
   it('starts nothing while paused, at the item limit or above the plan usage limit', async () => {
@@ -144,7 +205,18 @@ describe('POST /api/v1/factory/items', () => {
     expect((await res.json()).error).toMatch(/plan usage .* 90%/);
   });
 
-  it('says why the worktree failed, and forgets an item whose loop agent did not start', async () => {
+  it('turns the write block off with its setting', async () => {
+    const { deps, started } = fakeDeps();
+    writeAutomationSetting(getDatabase(), 'personal', 'loop.writeOnlyWorktree', false);
+    await createFactoryRoutes(deps).fetch(post('/api/v1/factory/items', START));
+    expect(JSON.parse(started[0].target.settings!).permissions).toBeUndefined();
+  });
+
+  it('says why the repository or the worktree failed, and forgets an item whose loop agent did not start', async () => {
+    const init = fakeDeps({ initRepo: async () => { throw new Error('Author identity unknown'); } });
+    const made = await createFactoryRoutes(init.deps).fetch(post('/api/v1/factory/items', { ...START, folder: '/w/new', initRepo: true }));
+    expect(await made.json()).toEqual({ error: 'Could not make the git repository: Author identity unknown' });
+
     const git = fakeDeps({ ensureWorktree: async () => { throw new Error('Not a git repository: /w/app'); } });
     const res = await createFactoryRoutes(git.deps).fetch(post('/api/v1/factory/items', START));
     expect(res.status).toBe(400);
