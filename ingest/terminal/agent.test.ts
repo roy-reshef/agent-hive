@@ -133,6 +133,15 @@ describe('startAgentSession', () => {
     );
   });
 
+  it('takes its own settings, and puts the extra arguments in the env file as one array', async () => {
+    const { d, calls } = deps();
+    await startAgentSession({ ...target, settings: '{"hooks":{}}', args: ['--agents', '{"a": "it\'s"}'], prompt: 'go' }, { cols: 100, rows: 30 }, d, '/h');
+    expect(calls[0].args.slice(-3)).toEqual(['claude', '--settings', '{"hooks":{}}']);
+    expect(d.writeEnvFile).toHaveBeenCalledWith(
+      `export PATH='/usr/bin'\nexport CLAUDE_CONFIG_DIR='/h/.claude-personal'\nAGENTHIVE_ARGS=(--agents '{"a": "it'\\''s"}')\nAGENTHIVE_PROMPT=go\n`,
+    );
+  });
+
   it('resumes a session when the target names one', async () => {
     const { d, calls } = deps();
     await startAgentSession({ ...target, resume: '11a32a84-08c7-4a66-8789-da26afe3fd2e' }, { cols: 100, rows: 30 }, d, '/h');

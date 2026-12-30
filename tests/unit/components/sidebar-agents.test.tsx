@@ -9,7 +9,7 @@
 
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { attentionText, SidebarAgents } from '@/components/shell/sidebar-agents'
+import { attentionText, factoryText, SidebarAgents } from '@/components/shell/sidebar-agents'
 import type { LiveAgent } from '@/types/hive'
 
 const NOW = Date.parse('2026-11-15T08:10:00.000Z')
@@ -61,6 +61,23 @@ describe('SidebarAgents', () => {
   it('shows nothing when no agent runs in agenthive tmux', () => {
     const { container } = renderAgents([agent({ pane: undefined })])
     expect(container.innerHTML).toBe('')
+  })
+
+  it('marks the loop agent of a work item, with the item and its plan approval in words', () => {
+    renderAgents([agent({
+      sessionId: 'f', name: '## Work item', pane: { id: '%1', createdAt: null },
+      factory: { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open' },
+    })])
+    const link = screen.getByRole('link')
+    expect(link.textContent).toBe('AA')
+    expect(link.getAttribute('title')).toBe('RES-1: Add a button\napp · personal\nwork item, plan not approved\nthinking for 3 min')
+    expect(link.getAttribute('aria-label')).toBe('RES-1: Add a button: work item, plan not approved, thinking')
+    expect(document.querySelector('.sidebar-agent-factory')).not.toBeNull()
+  })
+
+  it('says the plan approval of a work item in words', () => {
+    expect(factoryText({ plan: 'off' })).toBe('work item')
+    expect(factoryText({ plan: 'approved' })).toBe('work item, plan approved')
   })
 
   it('shows one icon per pane, oldest first, linked to its terminal', () => {

@@ -3,24 +3,72 @@
  * DELETE .../:profile/:key).
  *
  * WHAT: the values that steer the software factory of one profile: the loop,
- * the prompt of each agent, the tools of each stage, the limits and the
- * approvals. The settings page shows and changes them; ingest keeps them.
+ * the prompt of each agent, the tools of the loop agent and of each of its
+ * agents, the limits and the approvals. The settings page shows and changes them; ingest keeps them.
  * WHY per profile: the connectors, the plan limits and the agents of a
  * profile are its own.
  */
 
-/** The stages of a pipeline, in order. */
+/** The agents of the loop agent of a work item, in the order they work. */
 export const AUTOMATION_STAGES = ['sanitize', 'plan', 'code', 'review'] as const
 export type AutomationStage = (typeof AUTOMATION_STAGES)[number]
 
 /**
- * The permission modes a stage can use.
+ * The permission modes of the loop agent of a work item.
  *
- * WHY bypassPermissions is offered: the user can let a stage run every tool
+ * WHY one mode for the whole item: in bypassPermissions, acceptEdits and auto
+ * every subagent runs in the mode of its loop agent.
+ * WHY bypassPermissions is offered: the user can let an item run every tool
  * with no checks. Deny rules still hold in that mode, so git push and the
  * denied secrets stay blocked.
+ * WHY no plan mode: the coder could not change files.
  */
-export const STAGE_PERMISSION_MODES = ['dontAsk', 'acceptEdits', 'plan', 'manual', 'auto', 'bypassPermissions'] as const
+export const LOOP_PERMISSION_MODES = ['dontAsk', 'acceptEdits', 'manual', 'auto', 'bypassPermissions'] as const
+
+/** A work item id: in its branch, its worktree folder and its tmux session name. */
+export const FACTORY_ITEM_ID_REGEX = /^[A-Za-z0-9_-]{1,80}$/
+
+/**
+ * A work item of the software factory, as the left bar and the session page
+ * of its loop agent show it.
+ */
+export interface FactoryItemView {
+  /** The item id (FACTORY_ITEM_ID_REGEX) */
+  id: string
+  /** The id that you or the tracker gave, such as RES-190; else the item id */
+  key: string
+  title: string
+  /**
+   * The plan approval: off (the setting is off), open (the coder waits for
+   * you) or approved.
+   */
+  plan: 'off' | 'open' | 'approved'
+}
+
+/** POST .../factory/items: start a work item. The answer is NewAgentResponse. */
+export interface StartFactoryItemRequest {
+  profile: string
+  /** The repository folder */
+  repo: string
+  title: string
+  /** The id from the tracker, such as RES-190; optional */
+  key?: string
+  /** A link to the item; optional */
+  link?: string
+  /** What to do; optional */
+  details?: string
+  /** The first pane size, in cells */
+  cols?: number
+  rows?: number
+}
+
+/** The answer of POST .../factory/items/:id/approve-plan. */
+export interface ApprovePlanResponse {
+  /** The loop agent got the message to go on */
+  told: boolean
+  /** Why it did not; the approval holds anyway */
+  error?: string
+}
 
 /** How the settings page shows a value and how ingest checks it. */
 export type AutomationSettingKind = 'switch' | 'number' | 'text' | 'prompt' | 'tools' | 'model' | 'mode'
@@ -56,7 +104,7 @@ export interface AutomationSetting {
    */
   inactiveWhen?: { key: string; value: AutomationValue; reason: string }
   /**
-   * True: the group is one agent, or the text that the stage agents share.
+   * True: the group is one agent, or the text that the agents of an item share.
    * The page shows it as a part you open and close, in the Agents section.
    */
   agent?: boolean

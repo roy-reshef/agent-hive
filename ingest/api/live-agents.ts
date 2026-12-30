@@ -43,6 +43,9 @@ import type { BackgroundWork, LiveSignals } from '../providers/types.js';
 import { lastSentences, shortLine } from '../text.js';
 import { isTraceSource, type TraceSource } from '../../types/trace.js';
 import type { LiveAgent, LiveAgentsResponse, LiveWorker } from '../../types/hive.js';
+import { readAutomationSettings } from '../db/automation-settings.js';
+import { factoryItemsOfTmux, factoryItemView } from '../db/factory-items.js';
+import { automationValues } from '../automation/settings.js';
 
 export const liveAgentsRoutes = new Hono();
 
@@ -344,6 +347,33 @@ function newPaneAgents(
 }
 
 /**
+ * The agents with the work item of each loop agent (software factory).
+ *
+ * WHAT: an agent whose pane is in the tmux session of a work item gets that
+ * item, with its plan approval as the current setting of its profile says.
+ * WHY by tmux session: AgentHive names the session when it starts the loop
+ * agent, before claude has a session id, and the name stays after /clear.
+ *
+ * @param db     - Open DB
+ * @param agents - The live agents
+ * @param panes  - Session id -> live pane
+ */
+export function withFactoryItems(db: Database.Database, agents: LiveAgent[], panes: ReadonlyMap<string, SessionPane>): LiveAgent[] {
+  const items = new Map(factoryItemsOfTmux(db, [...new Set([...panes.values()].map((pane) => pane.tmuxSession))])
+    .map((item) => [item.tmuxSession, item]));
+  if (items.size === 0) return agents;
+  const approvalOn = new Map<string, boolean>();
+  const isOn = (profile: string): boolean => {
+    if (!approvalOn.has(profile)) approvalOn.set(profile, automationValues(readAutomationSettings(db, profile))['approvals.afterPlan'] === true);
+    return approvalOn.get(profile)!;
+  };
+  return agents.map((agent) => {
+    const item = items.get(panes.get(agent.sessionId)?.tmuxSession ?? '');
+    return item ? { ...agent, factory: factoryItemView(item, isOn(item.profile)) } : agent;
+  });
+}
+
+/**
  * The live root sessions, newest first, then the panes with no transcript.
  *
  * @param db             - Open DB
@@ -394,7 +424,7 @@ export function listLiveAgents(
   const running = rows.filter((row) => panes.has(row.id) || !signalsOf(row.source).exitedFromTail(readTailLines(row.file_path)));
   const agents = running.map((row) => buildLiveAgent(db, row, nowMs, signalsOf(row.source), panes.get(row.id)));
   return {
-    agents: withPanes([...agents, ...newPaneAgents(db, panes, filter === null, source)], panes),
+    agents: withFactoryItems(db, withPanes([...agents, ...newPaneAgents(db, panes, filter === null, source)], panes), panes),
     generatedAt: new Date(nowMs).toISOString(),
   };
 }

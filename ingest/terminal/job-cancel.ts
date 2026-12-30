@@ -90,26 +90,31 @@ export interface CancelDeps {
 /**
  * Type a stop request into a claude pane and press Enter, when it is safe.
  *
+ * WHAT: types nothing while the pane is in copy mode, its prompt box has a
+ * draft, or it shows a dialog. The plan approval of a work item types its
+ * message the same way.
  * WHY a pause before Enter: claude reads fast input as a paste, and an Enter
  * inside a paste is a new line, not a send. end.ts waits the same 200 ms.
  *
  * @param paneId - The claude pane, such as %3
  * @param text   - The prompt (stopRequestText)
  * @param deps   - tmux and a clock
+ * @param again  - The action to do again after a refusal, in its reason
  * @returns sent, or the reason nothing was typed
  */
 export async function sendStopRequest(
   paneId: string,
   text: string,
   deps: CancelDeps,
+  again = 'cancel',
 ): Promise<{ sent: true } | { error: string }> {
   const tmux = (...args: string[]) => deps.run('tmux', ['-L', deps.socket, ...args]);
   try {
     const mode = (await tmux('display-message', '-p', '-t', paneId, '#{pane_in_mode}')).stdout.trim();
-    if (mode === '1') return { error: 'The pane is in tmux copy mode. Leave it (q), then cancel again.' };
+    if (mode === '1') return { error: `The pane is in tmux copy mode. Leave it (q), then ${again} again.` };
     const box = promptBoxState((await tmux('capture-pane', '-p', '-t', paneId)).stdout);
-    if (box === 'draft') return { error: 'The prompt box of this session has text. Send or clear it, then cancel again.' };
-    if (box === 'none') return { error: 'The session shows a dialog, not its prompt box. Answer it, then cancel again.' };
+    if (box === 'draft') return { error: `The prompt box of this session has text. Send or clear it, then ${again} again.` };
+    if (box === 'none') return { error: `The session shows a dialog, not its prompt box. Answer it, then ${again} again.` };
     await tmux('send-keys', '-t', paneId, '-l', text);
     await deps.sleep(200);
     await tmux('send-keys', '-t', paneId, 'Enter');

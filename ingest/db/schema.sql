@@ -346,6 +346,35 @@ CREATE TABLE IF NOT EXISTS automation_settings (
 );
 
 -- ============================================================================
+-- Factory items: the work items of the software factory, one row for each
+-- loop agent that AgentHive started (db/factory-items.ts). User data that the
+-- session files do not hold, so a rebuild of the index leaves the table in place.
+-- ============================================================================
+
+-- id: in the branch, the worktree folder and the tmux session name.
+-- item_key: the id you or the tracker gave, such as RES-190.
+-- folder: the worktree. tmux_session: the loop agent's tmux session.
+-- plan_approved_at: when you approved the plan (ISO UTC), or NULL.
+-- coder_runs: how many times the gate let the coder start.
+CREATE TABLE IF NOT EXISTS factory_items (
+  id TEXT PRIMARY KEY,
+  profile TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  link TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  tmux_session TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  plan_approved_at TEXT,
+  coder_runs INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_factory_items_tmux ON factory_items(tmux_session);
+CREATE INDEX IF NOT EXISTS idx_factory_items_profile ON factory_items(profile);
+
+-- ============================================================================
 -- WAL mode
 -- ============================================================================
 

@@ -23,6 +23,8 @@ vi.mock('../config', () => ({
 
 import { closeDatabase, getDatabase, initSchema, openDatabase } from '../db/index.js';
 import { listLiveAgents } from './live-agents.js';
+import { insertFactoryItem } from '../db/factory-items.js';
+import { writeAutomationSetting } from '../db/automation-settings.js';
 import { nextCronMs, parseCron, type CronFields } from '../providers/claude-code/cron.js';
 
 const NOW = Date.parse('2026-11-11T12:00:00.000Z');
@@ -101,6 +103,26 @@ describe('listLiveAgents', () => {
     closeDatabase();
     for (const suffix of ['', '-shm', '-wal']) rmSync(`${dbPath}${suffix}`, { force: true });
     rmSync(closedDir, { recursive: true, force: true });
+  });
+
+  it('gives the loop agent of a work item its item, with the plan approval of its profile', () => {
+    const db = getDatabase();
+    const item = {
+      id: 'RES-1-ab12', profile: 'personal', key: 'RES-1', title: 'Add a button', link: '', repo: '/work/app',
+      folder: '/wt/personal/RES-1-ab12', branch: 'factory/RES-1-ab12', tmuxSession: 'claude-busy',
+      createdAt: minutesAgo(5), planApprovedAt: null, coderRuns: 0,
+    };
+    insertFactoryItem(db, item);
+    try {
+      const agents = () => (listLiveAgents(db, NOW, undefined, paneMap(['busy', 'org-1'])) as { agents: Array<{ sessionId: string; factory?: unknown }> }).agents;
+      expect(agents().find((agent) => agent.sessionId === 'busy')?.factory).toEqual({ id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open' });
+      expect(agents().find((agent) => agent.sessionId === 'org-1')).not.toHaveProperty('factory');
+      writeAutomationSetting(db, 'personal', 'approvals.afterPlan', false);
+      expect(agents().find((agent) => agent.sessionId === 'busy')?.factory).toMatchObject({ plan: 'off' });
+    } finally {
+      db.prepare('DELETE FROM factory_items').run();
+      db.prepare('DELETE FROM automation_settings').run();
+    }
   });
 
   it('lists live root sessions only, with state, tool, skills, workers and tokens', () => {

@@ -24,6 +24,8 @@ import { SideColumn } from '@/components/replay/side-column'
 import { terminalHref, wantsTerminal } from '@/lib/terminal/terminal-link'
 import { terminalShown } from '@/lib/terminal/terminal-view'
 import { useSessionPanel } from '@/lib/terminal/session-panels'
+import { useHiveFeed } from '@/components/hive/hive-feed'
+import { FactoryBar } from '@/components/factory/factory-bar'
 
 export default function SessionReplayPage({
   params,
@@ -96,6 +98,9 @@ export default function SessionReplayPage({
   const shellOpen = shellWanted && !isSubagent
   const showNotes = notesOpen && !isSubagent
 
+  // The work item when this session is the loop agent of one (software factory).
+  const factoryItem = useHiveFeed((s) => s.agents.find((agent) => agent.sessionId === sessionId)?.factory)
+
   const hasMore = pagination?.hasMore ?? false
 
   if (!sessionLoading && !sessionError && !session) {
@@ -161,6 +166,7 @@ export default function SessionReplayPage({
       onLoadMore={loadMore}
       totalTurns={pagination?.total ?? session?.totalTurns}
       headerActions={isSubagent ? undefined : (<>
+        {factoryItem && <FactoryBar toolId={toolId} item={factoryItem} />}
         {/* Terminal and shell: only for a provider with the terminal feature. */}
         {terminalFeature && (<>
           <TerminalToggle

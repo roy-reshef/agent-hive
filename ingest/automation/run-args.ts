@@ -1,23 +1,19 @@
 /**
- * The command of one agent run: the claude arguments and the prompt.
+ * The command of a work agent run, and the parts that every factory agent shares.
  *
- * WHAT: from a snapshot of the automation settings, the arguments of a
- * headless claude: answer as JSON that matches the agent's schema, in its own
- * session, and for a stage its permission mode, tools, model, cost cap and the
- * AgentHive directives. The prompt is the agent's prompt with the work item,
- * the plan and the review findings below it.
- * WHY a snapshot: a stage that runs keeps the values it started with.
+ * WHAT: the arguments of the headless work agent (answer as JSON that matches
+ * its schema, in its own session), the deny rule that every run gets, the
+ * text of a setting, and a prompt with parts below it.
  * WHY git push is always denied: no agent pushes, and deny rules hold in every
  * permission mode, also bypassPermissions.
  * WHY the work agent gets only the schema: it uses the permission rules and
- * the model of the profile, and the directives are for the stages.
+ * the model of the profile, and the directives are for the agents of an item.
  *
  * @module ingest/automation/run-args
  */
 
-import type { AutomationStage, AutomationValue } from '../../types/automation.js';
-import { ANSWER_SCHEMAS, type AutomationAgent } from './answers.js';
-import { toolRules } from './settings.js';
+import type { AutomationValue } from '../../types/automation.js';
+import { WORK_ANSWER_SCHEMA } from './answers.js';
 
 /** Denied in every run, whatever the settings say. */
 export const ALWAYS_DENIED = ['Bash(git push:*)'];
@@ -25,57 +21,42 @@ export const ALWAYS_DENIED = ['Bash(git push:*)'];
 /** The value of each automation setting, by key. */
 export type AutomationValues = Readonly<Record<string, AutomationValue>>;
 
-/** A part of the prompt below the agent's prompt, such as the work item. */
+/** A part of a prompt below its first text, such as the work item. */
 export interface PromptPart {
   heading: string;
   text: string;
 }
 
 /**
- * The text of a setting.
+ * The text of a setting; '' when it has none.
  *
- * @param values - The snapshot
+ * @param values - The snapshot of the settings
  * @param key    - The setting
  */
-function textOf(values: AutomationValues, key: string): string {
+export function settingText(values: AutomationValues, key: string): string {
   const value = values[key];
   return value === undefined ? '' : String(value);
 }
 
 /**
- * The claude arguments of one run. The prompt goes to stdin.
+ * The claude arguments of one work agent run. The prompt goes to stdin.
  *
- * @param agent     - The agent
- * @param values    - The snapshot of the settings
  * @param sessionId - The session id of the run (a new UUID)
  */
-export function agentArgs(agent: AutomationAgent, values: AutomationValues, sessionId: string): string[] {
-  const common = ['-p', '--output-format', 'json', '--json-schema', JSON.stringify(ANSWER_SCHEMAS[agent]), '--session-id', sessionId];
-  if (agent === 'work') return [...common, '--disallowedTools', ...ALWAYS_DENIED];
-  const stage: AutomationStage = agent;
-  const mode = textOf(values, `${stage}.permissionMode`);
-  const model = textOf(values, `${stage}.model`);
-  const directives = textOf(values, 'directives').trim();
-  const allowed = mode === 'bypassPermissions' ? [] : toolRules(textOf(values, `${stage}.allowedTools`));
-  const denied = [...toolRules(textOf(values, `${stage}.disallowedTools`)), ...ALWAYS_DENIED];
+export function workAgentArgs(sessionId: string): string[] {
   return [
-    ...common,
-    '--permission-mode', mode,
-    ...(model ? ['--model', model] : []),
-    ...(directives ? ['--append-system-prompt', directives] : []),
-    ...(allowed.length > 0 ? ['--allowedTools', ...allowed] : []),
-    '--disallowedTools', ...denied,
-    ...(values[`${stage}.costCap`] === true ? ['--max-budget-usd', textOf(values, `${stage}.maxBudgetUsd`)] : []),
+    '-p', '--output-format', 'json', '--json-schema', JSON.stringify(WORK_ANSWER_SCHEMA), '--session-id', sessionId,
+    '--disallowedTools', ...ALWAYS_DENIED,
   ];
 }
 
 /**
- * The prompt of one run: the agent's prompt, then each part under its heading.
+ * A prompt: its first text, then each part under its heading.
  *
  * WHY a part with no text is left out: an empty heading only adds noise.
  *
- * @param prompt - The agent's prompt from the settings
- * @param parts  - The work item, the plan, the review findings
+ * @param prompt - The first text
+ * @param parts  - The parts, such as the work item and its details
  */
 export function agentPrompt(prompt: string, parts: readonly PromptPart[]): string {
   const shown = parts.filter((part) => part.text.trim()).map((part) => `## ${part.heading}\n\n${part.text.trim()}`);

@@ -95,6 +95,11 @@ describe('sendStopRequest', () => {
       expect(sent(run)).toEqual([]);
     }
   });
+  it('names the action to do again in its reason', async () => {
+    const { deps } = fake('0', screen('❯ half a prompt'));
+    expect(await sendStopRequest('%3', 'go on', deps, 'approve')).toEqual({ error: expect.stringMatching(/then approve again\.$/) });
+    expect(await sendStopRequest('%3', 'stop it', deps)).toEqual({ error: expect.stringMatching(/then cancel again\.$/) });
+  });
   it('says the pane closed when tmux fails', async () => {
     const deps: CancelDeps = { socket: 'agenthive', run: async () => { throw new Error('no pane'); }, sleep: async () => {} };
     expect(await sendStopRequest('%3', 'stop it', deps)).toEqual({ error: 'The pane of this session closed' });

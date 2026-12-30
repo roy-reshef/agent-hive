@@ -7,6 +7,8 @@
  * and tool families are decided once, in ingest.
  */
 
+import type { FactoryItemView } from './automation'
+
 /** What a bee holds while a tool runs. Ingest maps tool names to these. */
 export type ToolFamily = 'Shell' | 'Edit' | 'Read' | 'Web' | 'MCP' | 'Skill' | 'Agent' | 'Ask' | 'Other';
 
@@ -164,6 +166,8 @@ export interface LiveAgent {
    * folder; its page is the New agent page of this name.
    */
   newAgentName?: string;
+  /** The work item when this claude is the loop agent of one (software factory). */
+  factory?: FactoryItemView;
 }
 
 export interface LiveAgentsResponse {

@@ -2,7 +2,8 @@
  * BFF for agent control: can the dashboard start a claude, start one, ask
  * how a new one is, start, list and close plain shells, list and create
  * folders for its dialog, end a session, cancel a job of a session, answer the dialog of a
- * session, and continue a session that has no claude in tmux.
+ * session, continue a session that has no claude in tmux, and start a work
+ * item of the software factory and approve its plan.
  *
  * WHAT: checks a browser request, adds the control token, and passes the
  * ingest answer through with its status and error text.
@@ -26,6 +27,7 @@ import {
 } from '@/lib/agent-tools/server-adapter'
 import type { SourceToolId } from '@/lib/agent-tools/types'
 import type { TraceSession } from '@/types/trace'
+import { FACTORY_ITEM_ID_REGEX, type StartFactoryItemRequest } from '@/types/automation'
 import { controlHeaders, isTrustedControlRequest } from '@/lib/agent-tools/terminal-server'
 import { jsonError } from '@/lib/agent-tools/bff-route'
 import {
@@ -339,4 +341,36 @@ export async function continueSession(request: NextRequest, tool: string, sessio
   if (sessionRefused) return sessionRefused
   const { mode, cols, rows } = body
   return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/continue`, 'POST', { mode, cols, rows })
+}
+
+/**
+ * POST: start a work item of the software factory (StartFactoryItemRequest ->
+ * { name, id }); passes on only the known fields.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ */
+export async function startFactoryItem(request: NextRequest, tool: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  const body = await request.json().catch(() => null) as Partial<StartFactoryItemRequest> | null
+  if (!body || typeof body !== 'object') return jsonError('Invalid request', 400)
+  const { profile, repo, title, key, link, details, cols, rows } = body
+  return passJson('/api/v1/factory/items', 'POST', { profile, repo, title, key, link, details, cols, rows })
+}
+
+/**
+ * POST: approve the plan of a work item, so its coder can start
+ * (ApprovePlanResponse).
+ * WHY the id check here too: only an item id reaches the ingest path.
+ *
+ * @param request - The browser request
+ * @param tool    - Provider id from the URL
+ * @param id      - The item id from the URL
+ */
+export async function approveFactoryPlan(request: NextRequest, tool: string, id: string): Promise<Response> {
+  const refused = refuse(request, tool)
+  if (refused) return refused
+  if (!FACTORY_ITEM_ID_REGEX.test(id)) return jsonError('Invalid request', 400)
+  return passJson(`/api/v1/factory/items/${encodeURIComponent(id)}/approve-plan`, 'POST', {})
 }

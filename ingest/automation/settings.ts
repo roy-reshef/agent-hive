@@ -14,7 +14,7 @@
 import { AGENT_MODELS } from '../../types/terminal.js';
 import {
   AUTOMATION_STAGES,
-  STAGE_PERMISSION_MODES,
+  LOOP_PERMISSION_MODES,
   type AutomationSetting,
   type AutomationStage,
   type AutomationValue,
@@ -51,95 +51,115 @@ const TOOL_RULE = /^[A-Za-z0-9_*][A-Za-z0-9_*-]*(\([^()]+\))?$/;
  * WHY: deny rules hold in every permission mode, also bypassPermissions. They
  * are only defaults, so the user can change them.
  */
-const SECRET_READS = ['Read(~/.claude/**)', 'Read(~/.ssh/**)'];
-const SECRET_EDITS = ['Edit(~/.claude/**)', 'Edit(~/.ssh/**)'];
+const SECRET_RULES = ['Read(~/.claude/**)', 'Read(~/.ssh/**)', 'Edit(~/.claude/**)', 'Edit(~/.ssh/**)'];
 
-/** The tools, permission mode and cost cap amount of each stage. */
-const STAGE_DEFAULTS: Record<AutomationStage, { mode: string; allowed: string[]; denied: string[]; budget: number }> = {
-  sanitize: { mode: 'dontAsk', allowed: ['Read', 'Grep', 'Glob'], denied: ['Edit', 'Write', 'NotebookEdit', 'Bash', ...SECRET_READS], budget: 1 },
-  plan: {
-    mode: 'dontAsk',
-    allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
-    denied: ['Edit', 'Write', 'NotebookEdit', ...SECRET_READS],
-    budget: 3,
-  },
-  code: {
-    mode: 'acceptEdits',
-    allowed: [
-      'Read', 'Grep', 'Glob', 'Edit', 'Write',
-      'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git add:*)', 'Bash(git commit:*)',
-      'Bash(make check)', 'Bash(make test)', 'Bash(npm test:*)', 'Bash(pnpm test:*)',
-    ],
-    denied: [...SECRET_READS, ...SECRET_EDITS],
-    budget: 10,
-  },
-  review: {
-    mode: 'dontAsk',
-    allowed: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)'],
-    denied: ['Edit', 'Write', 'NotebookEdit', ...SECRET_READS],
-    budget: 3,
-  },
+/**
+ * The commands that the agents of an item run with no question in the
+ * permission modes that ask: git without push, and the usual test commands.
+ */
+const LOOP_ALLOWED = [
+  'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git add:*)', 'Bash(git commit:*)',
+  'Bash(make check)', 'Bash(make test)', 'Bash(npm test:*)', 'Bash(pnpm test:*)',
+];
+
+/**
+ * The tools and the turn limit of each agent of an item. No tools: every tool
+ * of the loop agent.
+ * WHY Bash only for the coder and the reviewer: the sanitizer and the planner
+ * change no files, and Bash can.
+ */
+const AGENT_DEFAULTS: Record<AutomationStage, { tools: string[]; maxTurns: number }> = {
+  sanitize: { tools: ['Read', 'Grep', 'Glob', 'WebFetch'], maxTurns: 30 },
+  plan: { tools: ['Read', 'Grep', 'Glob'], maxTurns: 50 },
+  code: { tools: [], maxTurns: 200 },
+  review: { tools: ['Read', 'Grep', 'Glob', 'Bash'], maxTurns: 50 },
 };
 
-/** The heading and the prompt note of each stage. */
-const STAGE_TEXT: Record<AutomationStage, { group: string; note: string }> = {
+/** The heading and the prompt note of each agent of an item. */
+const AGENT_TEXT: Record<AutomationStage, { group: string; note: string }> = {
   sanitize: {
     group: 'Sanitizer',
-    note: 'Checks and cleans each work item, and pauses it when required info is missing. It answers: ready or not, what is missing, the clean item and the repository folder.',
+    note: 'Checks and cleans the work item. When required info is missing, it says what, and the loop agent asks you.',
   },
-  plan: { group: 'Plan', note: 'Writes the plan for the item. It answers with the plan text.' },
-  code: { group: 'Code', note: "Changes the code in the item's worktree and commits. It answers with a summary." },
-  review: { group: 'Review', note: 'Reviews the commits. It answers: approved or not, and the findings.' },
+  plan: { group: 'Planner', note: 'Writes the plan of the item. It changes no files.' },
+  code: { group: 'Coder', note: "Changes the code in the item's worktree and commits." },
+  review: { group: 'Reviewer', note: 'Reviews the commits, and approves them or gives its findings.' },
 };
 
 /**
- * The settings of one stage agent: model, permission mode, tools, cost cap,
- * and its prompt last.
+ * The reason an agent's tool list is not valid, or null.
  *
- * @param stage - The stage
+ * WHY names only: a rule in brackets, such as Bash(git log:*), does not
+ * limit the tool of an agent; the agent gets the whole tool. Rules work only
+ * in the allowed and denied tools of the loop agent.
+ *
+ * @param text - The checked tool list, one rule on each line
+ */
+function checkToolNames(text: string): string | null {
+  const rule = text.split('\n').find((line) => line.includes('('));
+  return rule ? `Give tool names only, such as Bash, not ${rule}. Put rules in the allowed or denied tools of the loop agent.` : null;
+}
+
+/**
+ * The settings of one agent of an item: model, tools, turn limit, and its
+ * prompt last.
+ *
+ * @param stage - The agent
  */
 function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
-  const { group, note } = STAGE_TEXT[stage];
-  const defaults = STAGE_DEFAULTS[stage];
+  const { group, note } = AGENT_TEXT[stage];
+  const defaults = AGENT_DEFAULTS[stage];
   const settings: Omit<AutomationSettingDef, 'group'>[] = [
     {
       key: `${stage}.model`, label: 'Model', note: "Empty: the model of the profile's own settings.",
       kind: 'model', default: '', choices: ['', ...AGENT_MODELS],
     },
     {
-      key: `${stage}.permissionMode`, label: 'Permission mode',
-      note: 'As --permission-mode. bypassPermissions runs every tool with no checks; only the denied tools still hold.',
-      kind: 'mode', default: defaults.mode, choices: [...STAGE_PERMISSION_MODES],
-      warnings: {
-        bypassPermissions: 'Every tool and command runs with no check. Only the denied tools still hold.',
-        ...(stage === 'code' && { plan: 'The code stage cannot change files in plan mode.' }),
-      },
+      key: `${stage}.tools`, label: 'Tools',
+      note: 'The tools this agent can use, one name on each line, such as Read or mcp__linear__get_issue. Empty: every tool of the loop agent.',
+      kind: 'tools', default: defaults.tools.join('\n'), check: checkToolNames,
     },
     {
-      key: `${stage}.allowedTools`, label: 'Allowed tools',
-      note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). Add the tools of your connectors here.',
-      kind: 'tools', default: defaults.allowed.join('\n'),
-      inactiveWhen: { key: `${stage}.permissionMode`, value: 'bypassPermissions', reason: 'Not used: the permission mode allows all tools.' },
-    },
-    {
-      key: `${stage}.disallowedTools`, label: 'Denied tools',
-      note: 'One rule on each line, as --disallowedTools. Deny rules hold in every permission mode. git push is always denied.',
-      kind: 'tools', default: defaults.denied.join('\n'),
-    },
-    {
-      key: `${stage}.costCap`, label: 'Cost cap',
-      note: 'On: the stage stops at the cost cap amount (--max-budget-usd). Off: no cost cap.',
-      kind: 'switch', default: false,
-    },
-    {
-      key: `${stage}.maxBudgetUsd`, label: 'Cost cap amount', note: 'The stage stops at this cost.',
-      kind: 'number', default: defaults.budget, min: 0.1, max: 100, unit: 'USD', guard: true,
-      inactiveWhen: { key: `${stage}.costCap`, value: false, reason: 'Not used: Cost cap is off.' },
+      key: `${stage}.maxTurns`, label: 'Turn limit', note: 'The agent stops after this many turns.',
+      kind: 'number', default: defaults.maxTurns, min: 1, max: 1000, integer: true, guard: true,
     },
     { key: `${stage}.prompt`, label: 'Prompt', note, kind: 'prompt', default: STARTER_PROMPTS[stage] },
   ];
   return settings.map((setting) => ({ ...setting, group, agent: true }));
 }
+
+/**
+ * The settings of the loop agent: model, permission mode and tool rules of the
+ * whole item, and its prompt last.
+ */
+const LOOP_SETTINGS: AutomationSettingDef[] = ([
+  {
+    key: 'loop.model', label: 'Model', note: "Empty: the model of the profile's own settings.",
+    kind: 'model', default: '', choices: ['', ...AGENT_MODELS],
+  },
+  {
+    key: 'loop.permissionMode', label: 'Permission mode',
+    note: 'As --permission-mode, for the loop agent and all its agents: they run in its mode. bypassPermissions runs every tool with no checks; only the denied tools still hold.',
+    kind: 'mode', default: 'acceptEdits', choices: [...LOOP_PERMISSION_MODES],
+    warnings: { bypassPermissions: 'Every tool and command runs with no check. Only the denied tools still hold.' },
+  },
+  {
+    key: 'loop.allowedTools', label: 'Allowed tools',
+    note: 'One rule on each line, as --allowedTools, for example Bash(git diff:*). They hold for the loop agent and all its agents. Add the tools of your connectors here.',
+    kind: 'tools', default: LOOP_ALLOWED.join('\n'),
+    inactiveWhen: { key: 'loop.permissionMode', value: 'bypassPermissions', reason: 'Not used: the permission mode allows all tools.' },
+  },
+  {
+    key: 'loop.disallowedTools', label: 'Denied tools',
+    note: 'One rule on each line, as --disallowedTools. They hold for the loop agent and all its agents, in every permission mode. git push is always denied.',
+    kind: 'tools', default: SECRET_RULES.join('\n'),
+  },
+  {
+    key: 'loop.prompt', label: 'Prompt',
+    note: 'Runs the work item: it gives the work to its agents in turn, and it is the one agent that talks to you. It goes in the system prompt; the work item is the first prompt.',
+    kind: 'prompt', default: STARTER_PROMPTS.loop,
+  },
+] satisfies Omit<AutomationSettingDef, 'group'>[]).map((setting) => ({ ...setting, group: 'Loop agent', agent: true }));
 
 /**
  * The reason a branch name pattern is not valid, or null.
@@ -168,35 +188,31 @@ function checkFolder(text: string): string | null {
 export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   {
     key: 'enabled', group: 'Loop', label: 'Automation',
-    note: 'Run the work agent on its interval, and start a pipeline for each new work item. Off: nothing starts by itself.',
+    note: 'Run the work agent on its interval, and start a loop agent for each new work item. Off: nothing starts by itself.',
     kind: 'switch', default: false,
   },
   {
     key: 'paused', group: 'Loop', label: 'Pause all',
-    note: 'Stop the running stages of this profile, and start nothing new, until you turn this off.',
+    note: 'Start no new work item for this profile, until you turn this off.',
     kind: 'switch', default: false,
   },
   {
-    key: 'limits.pipelines', group: 'Limits', label: 'Pipelines at once', note: 'More new items wait until a pipeline ends.',
+    key: 'limits.pipelines', group: 'Limits', label: 'Work items at once', note: 'No new work item starts while this many run.',
     kind: 'number', default: 2, min: 1, max: 10, integer: true, guard: true,
   },
   {
     key: 'limits.usagePercent', group: 'Limits', label: 'Plan usage limit',
-    note: 'No new stage starts while the 5-hour plan usage of this profile is above this.',
+    note: 'No new work item starts while the 5-hour plan usage of this profile is above this.',
     kind: 'number', default: 70, min: 1, max: 100, unit: '%', integer: true, guard: true,
   },
   {
     key: 'limits.reviewRounds', group: 'Limits', label: 'Rounds of code and review',
-    note: 'After this many rounds with no approval, the pipeline stops and asks you.',
+    note: 'The coder runs at most this many times for one item. Then the loop agent stops and asks you.',
     kind: 'number', default: 2, min: 1, max: 10, integer: true, guard: true,
   },
   {
-    key: 'limits.stageMinutes', group: 'Limits', label: 'Time limit of a stage', note: 'A stage that runs longer stops.',
-    kind: 'number', default: 60, min: 5, max: 600, unit: 'min', integer: true, guard: true,
-  },
-  {
     key: 'approvals.afterPlan', group: 'Approvals', label: 'Approve the plan',
-    note: 'The pipeline waits for you after the plan, with a card in the Message center.',
+    note: 'The coder waits until you approve the plan on the session page of the item.',
     kind: 'switch', default: true,
   },
   {
@@ -217,9 +233,10 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
     note: 'Where to look for work, and which items to take. The work agent uses the connectors and the permission rules of this profile. AgentHive does no filtering of its own: it only skips an item id that it already has. It answers with a list of items, each with an id, a title, a link and details.',
     kind: 'prompt', default: '', agent: true,
   },
+  ...LOOP_SETTINGS,
   {
-    key: 'directives', group: 'All stages', label: 'AgentHive directives',
-    note: 'Added to the system prompt of the sanitizer, plan, code and review agents (--append-system-prompt).',
+    key: 'directives', group: 'Directives', label: 'AgentHive directives',
+    note: 'Added to the system prompt of the loop agent and of each of its agents. The work agent does not get them.',
     kind: 'prompt', default: STARTER_DIRECTIVES, agent: true,
   },
   ...AUTOMATION_STAGES.flatMap(stageSettings),
@@ -250,9 +267,10 @@ export function toolRules(text: string): string[] {
  *
  * WHAT: a switch takes true or false, a number its range, a model or a mode
  * one of its choices. A tool list keeps one rule on each line, without blank
- * lines. A short text is trimmed and checked by its own rule.
- * WHY ingest checks, not only the page: the stage runner passes these values
- * to claude, so a bad value must never reach the database.
+ * lines, and a tool list with its own rule is checked by it too. A short text
+ * is trimmed and checked by its own rule.
+ * WHY ingest checks, not only the page: AgentHive passes these values to
+ * claude, so a bad value must never reach the database.
  *
  * @param def - The setting
  * @param raw - The value from the request or the database
@@ -280,7 +298,9 @@ export function parseAutomationValue(def: AutomationSettingDef, raw: unknown): {
       if (raw.length > TOOLS_MAX_CHARS) return { error: `The tool list is longer than ${TOOLS_MAX_CHARS} characters` };
       const rules = toolRules(raw);
       const bad = rules.find((rule) => !TOOL_RULE.test(rule));
-      return bad ? { error: `Not a tool rule: ${bad}` } : { value: rules.join('\n') };
+      if (bad) return { error: `Not a tool rule: ${bad}` };
+      const reason = def.check?.(rules.join('\n')) ?? null;
+      return reason ? { error: reason } : { value: rules.join('\n') };
     }
     case 'text': {
       if (typeof raw !== 'string') return { error: 'The value must be text' };
@@ -297,7 +317,7 @@ export function parseAutomationValue(def: AutomationSettingDef, raw: unknown): {
  * The value of each setting of a profile, by key: the stored value, or the
  * default.
  *
- * WHY: a stage takes this snapshot when it starts, and keeps it.
+ * WHY: a run takes this snapshot when it starts, and keeps it.
  *
  * @param stored - The stored values of the profile, by key
  */

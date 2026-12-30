@@ -8,14 +8,16 @@
  * without you, green is idle. A "?" marks a question. A gray stop sign marks
  * an agent whose notifications you turned off (lib/hive/muted-sessions.ts):
  * its ring is never red. A triangle marks an agent that shares its folder with
- * another live agent (lib/hive/collisions.ts). A click opens its session page with the terminal open,
+ * another live agent (lib/hive/collisions.ts). A factory sign marks the loop
+ * agent of a work item (software factory); its letters come from the item
+ * title. A click opens its session page with the terminal open,
  * or the New agent page of a claude that has no transcript yet.
  * WHY in the sidebar: you see every agent from any page, also while you type
  * in one agent's terminal, and you switch with one click.
  */
 
 import Link from 'next/link'
-import { OctagonMinus, TriangleAlert } from 'lucide-react'
+import { Factory, OctagonMinus, TriangleAlert } from 'lucide-react'
 import { agentLabel, projectLabel, sinceText } from '@/components/hive/hive-model'
 import { formatClock } from '@/components/shell/header-clock'
 import { newPagePath } from '@/components/terminal/new-agent'
@@ -25,7 +27,18 @@ import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 import { profileColorStyle } from '@/lib/profiles/profile-color'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
+import type { FactoryItemView } from '@/types/automation'
 import type { LiveAgent } from '@/types/hive'
+
+/**
+ * The work item of a loop agent and its plan approval, in words.
+ *
+ * @param item - The work item
+ */
+export function factoryText(item: Pick<FactoryItemView, 'plan'>): string {
+  if (item.plan === 'open') return 'work item, plan not approved'
+  return item.plan === 'approved' ? 'work item, plan approved' : 'work item'
+}
 
 /**
  * What the agent does, in words, for the tooltip and the screen reader.
@@ -106,9 +119,11 @@ export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessi
         const profileStyle = profileColorStyle(agent.profile, profiles)
         const others = collisions.get(agent.sessionId)
         const collision = others ? collisionText(others) : ''
+        const item = agent.factory ? factoryText(agent.factory) : ''
         const details = [
           label,
           [projectLabel(agent.project), agent.profile].filter(Boolean).join(' · '),
+          ...(item ? [item] : []),
           since ? `${state} for ${since}` : state,
           ...(off ? ['notifications off'] : []),
           ...(collision ? [collision] : []),
@@ -118,7 +133,7 @@ export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessi
             key={agent.pane.id}
             href={agent.newAgentName ? toolHref(newPagePath('claude', agent.newAgentName)) : terminalHref(sessionHref(agent.sessionId))}
             title={details.join('\n')}
-            aria-label={`${label}: ${state}${off ? ', notifications off' : ''}${collision ? `, ${collision}` : ''}`}
+            aria-label={`${label}: ${item ? `${item}, ` : ''}${state}${off ? ', notifications off' : ''}${collision ? `, ${collision}` : ''}`}
             className={cn('sidebar-nav-item sidebar-agent', `is-${attention}`, agent.sessionId === activeSessionId && 'is-active', profileStyle && 'has-profile')}
             style={profileStyle}
             onContextMenu={onAgentMenu && ((e) => {
@@ -126,10 +141,11 @@ export function SidebarAgents({ agents, seen, muted = {}, activeSessionId, sessi
               onAgentMenu(agent, label, e.currentTarget)
             })}
           >
-            <span className="sidebar-agent-initials" aria-hidden="true">{agentInitials(label)}</span>
+            <span className="sidebar-agent-initials" aria-hidden="true">{agentInitials(agent.factory?.title ?? label)}</span>
             {attention === 'question' && <span className="sidebar-agent-badge" aria-hidden="true">?</span>}
             {off && <OctagonMinus className="sidebar-agent-muted" aria-hidden="true" />}
             {collision && <TriangleAlert className="sidebar-agent-collision" aria-hidden="true" />}
+            {agent.factory && <Factory className="sidebar-agent-factory" aria-hidden="true" />}
           </Link>
         )
       })}

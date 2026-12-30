@@ -41,7 +41,8 @@ function sentBody(fetchSpy: ReturnType<typeof stubBff>) {
 /** A fake BFF: control on or off, sessions of each profile, and the answer to a start. */
 function stubBff(opts: { available: boolean; start?: { status: number; body: unknown } }) {
   const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
-    if ((url === '/api/agent-tools/claude-code/agents' || url === '/api/agent-tools/claude-code/shells') && init?.method === 'POST') {
+    const starts = ['/api/agent-tools/claude-code/agents', '/api/agent-tools/claude-code/shells', '/api/agent-tools/claude-code/factory/items']
+    if (starts.includes(url) && init?.method === 'POST') {
       return Response.json(opts.start?.body ?? {}, { status: opts.start?.status ?? 201 })
     }
     if (url === '/api/agent-tools/claude-code/agents') return Response.json({ available: opts.available })
@@ -144,6 +145,30 @@ describe('NewAgentButton', () => {
     const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(post?.[0]).toBe('/api/agent-tools/claude-code/shells')
     expect(sentBody(fetchSpy)).toEqual({ profile: 'personal', cwd: '/w/personal-new', cols: 120, rows: 32 })
+  })
+
+  it('starts a work item in the chosen repository, then opens the page of its loop agent', async () => {
+    const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-factory-RES-1-ab12', id: 'RES-1-ab12' } } })
+    render(<NewAgentButton />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Work item' }))
+    expect(screen.getByRole('dialog', { name: 'New work item' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Model' })).not.toBeInTheDocument()
+    await waitFor(() => expect(startsIn()).toBe('Start in /w/personal-new'))
+
+    // No title: nothing to start.
+    expect(screen.getByRole('button', { name: 'Start work item' })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Add a button' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Id (optional)' }), { target: { value: 'RES-1' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Details (optional)' }), { target: { value: 'On the home page.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start work item' }))
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/claude-code/agents/claude-factory-RES-1-ab12'))
+    const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(post?.[0]).toBe('/api/agent-tools/claude-code/factory/items')
+    expect(sentBody(fetchSpy)).toEqual({
+      profile: 'personal', repo: '/w/personal-new', cols: 120, rows: 32, title: 'Add a button', key: 'RES-1', link: '', details: 'On the home page.',
+    })
   })
 
   it("shows why the start failed, and stays open", async () => {

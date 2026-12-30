@@ -1,13 +1,13 @@
 /**
  * Answer schema tests
  *
- * WHY: claude checks each answer against its schema, and the pipeline reads
+ * WHY: claude checks the answer against its schema, and AgentHive reads
  * every field. A field that is not required could be missing, and an extra
  * field would be lost.
  */
 
 import { describe, expect, it } from 'vitest';
-import { ANSWER_SCHEMAS } from './answers.js';
+import { WORK_ANSWER_SCHEMA } from './answers.js';
 
 type Schema = { type?: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema };
 
@@ -17,22 +17,18 @@ function objects(schema: Schema): Schema[] {
   return [...(schema.type === 'object' ? [schema] : []), ...inner.flatMap(objects)];
 }
 
-describe('ANSWER_SCHEMAS', () => {
-  it('has a schema for the work agent and each stage', () => {
-    expect(Object.keys(ANSWER_SCHEMAS)).toEqual(['work', 'sanitize', 'plan', 'code', 'review']);
-  });
-
+describe('WORK_ANSWER_SCHEMA', () => {
   it('requires every field of every object, and allows no other field', () => {
-    for (const [agent, schema] of Object.entries(ANSWER_SCHEMAS)) {
-      for (const each of objects(schema as Schema)) {
-        expect(each.required, agent).toEqual(Object.keys(each.properties ?? {}));
-        expect(each.additionalProperties, agent).toBe(false);
-      }
+    const all = objects(WORK_ANSWER_SCHEMA as Schema);
+    expect(all).toHaveLength(2);
+    for (const each of all) {
+      expect(each.required).toEqual(Object.keys(each.properties ?? {}));
+      expect(each.additionalProperties).toBe(false);
     }
   });
 
-  it('asks the sanitizer for the repository folder and the review for its verdict', () => {
-    expect(Object.keys((ANSWER_SCHEMAS.sanitize as Schema).properties ?? {})).toContain('repository');
-    expect(Object.keys((ANSWER_SCHEMAS.review as Schema).properties ?? {})).toEqual(['approved', 'findings']);
+  it('asks for the id, title, link and details of each item', () => {
+    const item = (WORK_ANSWER_SCHEMA as Schema).properties?.items.items;
+    expect(Object.keys(item?.properties ?? {})).toEqual(['id', 'title', 'link', 'details']);
   });
 });

@@ -403,6 +403,20 @@
   stroke-width: 2.5;
 }
 
+/* Loop agent of a work item (software factory).
+   WHY bottom left: the other signs use the right side. */
+.sidebar-agent-factory {
+  position: absolute;
+  left: 3px;
+  bottom: 1px;
+  width: 15px;
+  height: 15px;
+  padding: 1px;
+  color: var(--foreground);
+  background: var(--background);
+  border-radius: 4px;
+}
+
 /* Sidebar shells (sidebar-shells.tsx).
    WHAT: one icon per shell from the "+" dialog, under the agent icons.
    WHY a square in the mono font with a muted ring: it reads as a terminal, and it
@@ -562,6 +576,13 @@
 
 .new-agent-task {
   resize: vertical;
+}
+
+/* Two short fields side by side: the id and the link of a work item. */
+.new-agent-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
 }
 
 /* Folder browser (dir-picker.tsx): toolbar, places on the left, folders as icons.

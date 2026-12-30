@@ -75,10 +75,10 @@ export function openDatabase(config: DatabaseConfig): Database.Database {
  *
  * WHY a rebuild, not migration steps: the DB is an index of the session
  * files, so ingest can make it again. Only session_notes, mission_pins, the
- * metrics log, the reminders and the automation settings (KEPT_TABLES) hold data that the files do not
+ * metrics log, the reminders, the automation settings and the factory items (KEPT_TABLES) hold data that the files do not
  * have, and a rebuild keeps them.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Tables that schema.sql makes; initSchema checks that they exist. */
 const SCHEMA_TABLES = [
@@ -95,17 +95,18 @@ const SCHEMA_TABLES = [
   'session_seen',
   'reminders',
   'automation_settings',
+  'factory_items',
 ];
 
 /**
  * The tables a rebuild leaves in place: the metrics log (db/metrics-log.ts),
- * the reminders (db/reminders.ts) and the automation settings
- * (db/automation-settings.ts).
+ * the reminders (db/reminders.ts), the automation settings
+ * (db/automation-settings.ts) and the factory items (db/factory-items.ts).
  *
  * WHY in place, not read out and put back as the notes and the pins: the log
  * grows every day, and the rows of these tables do not refer to the index.
  */
-const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen', 'reminders', 'automation_settings']);
+const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen', 'reminders', 'automation_settings', 'factory_items']);
 
 /**
  * Make the schema of the open database current.
@@ -191,9 +192,9 @@ function rowsIfTable<T>(database: Database.Database, table: string, select: stri
 
 /**
  * Drop every table of a DB that another schema version made, except the
- * metrics log, the reminders and the automation settings (KEPT_TABLES).
+ * metrics log, the reminders, the automation settings and the factory items (KEPT_TABLES).
  *
- * WHY keep the notes, the pins, the log, the reminders and the automation settings: they are the user's own data, the
+ * WHY keep the notes, the pins, the log, the reminders, the automation settings and the factory items: they are the user's own data, the
  * only data that sync cannot make again from the session files.
  *
  * @param database - The open DB

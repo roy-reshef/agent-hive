@@ -39,6 +39,10 @@ export interface AgentTarget extends AgentTask {
   configDir: string;
   /** A session id to continue with `claude --resume`; absent for a new conversation (see terminal/continue.ts) */
   resume?: string;
+  /** The --settings value; absent: hookSettings (the loop agent of a work item adds its gate) */
+  settings?: string;
+  /** More claude arguments, such as the subagents of a loop agent; they go in the env file */
+  args?: string[];
 }
 
 /** What startAgentSession needs: the shell deps without the user's shell. */
@@ -128,8 +132,12 @@ export function hookSettings(repoRoot: string): string {
   return JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
 }
 
-/** A text as one shell word. */
-function shellQuote(text: string): string {
+/**
+ * A text as one shell word.
+ *
+ * @param text - Any text
+ */
+export function shellQuote(text: string): string {
   return /^[A-Za-z0-9_./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -139,11 +147,12 @@ function shellQuote(text: string): string {
  * WHAT: writes the clean env (with the profile's CLAUDE_CONFIG_DIR) to an env
  * file, and starts the pane script with claude. The pane deletes
  * the file after it reads it; on a tmux failure this function deletes it.
- * WHY the first prompt goes in that file, not in the tmux command: tmux cuts
- * a ";" from the end of an argument, and refuses a command over 16 KB. The
- * line has no "export", so claude does not get it as an env var.
+ * WHY the first prompt and the extra arguments go in that file, not in the
+ * tmux command: tmux cuts a ";" from the end of an argument, and refuses a
+ * command over 16 KB. The prompts of a loop agent's subagents are longer.
+ * The lines have no "export", so claude does not get them as env vars.
  *
- * @param target - Name, directory, profile, first prompt and model, and the session to resume, if any
+ * @param target - Name, directory, profile, first prompt, model, settings and extra arguments, and the session to resume, if any
  * @param size   - The first size of the pane; the browser resizes it when it attaches
  * @param deps   - tmux, env and files; fakes in tests
  * @param home   - The user's home directory (shellEnv leaves ~/.claude to the default)
@@ -156,7 +165,8 @@ export async function startAgentSession(
 ): Promise<void> {
   const env = shellEnv(deps.env, target.configDir, home);
   const promptLine = target.prompt ? `AGENTHIVE_PROMPT=${shellQuote(target.prompt)}\n` : '';
-  const envFile = deps.writeEnvFile(envFileText(env) + promptLine);
+  const argsLine = target.args?.length ? `AGENTHIVE_ARGS=(${target.args.map(shellQuote).join(' ')})\n` : '';
+  const envFile = deps.writeEnvFile(envFileText(env) + argsLine + promptLine);
   try {
     await deps.run('tmux', [
       '-L', deps.socket,
@@ -164,7 +174,7 @@ export async function startAgentSession(
       'new-session', '-d', '-s', target.name, '-c', target.cwd,
       '-x', String(size.cols), '-y', String(size.rows),
       '--', 'bash', path.join(deps.repoRoot, 'scripts', 'agenthive-pane.sh'), envFile,
-      'claude', '--settings', hookSettings(deps.repoRoot),
+      'claude', '--settings', target.settings ?? hookSettings(deps.repoRoot),
       ...(target.model ? ['--model', target.model] : []),
       ...(target.resume ? ['--resume', target.resume] : []),
     ], env);

@@ -148,6 +148,46 @@
   color: var(--destructive);
 }
 
+/* Factory bar (components/factory/factory-bar.tsx): the work item of a loop agent in the
+   session header, and its "Approve plan" button.
+   WHY the accent on the button: it is the one action that lets the item go on. */
+.factory-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.factory-bar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.factory-bar-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+
+.factory-bar-approve {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.factory-bar-state {
+  color: var(--muted-foreground);
+}
+
+.factory-bar-error {
+  max-width: 360px;
+  color: var(--destructive);
+}
+
 /* Notify switch (components/terminal/notify-switch.tsx): a .btn that holds a switch track.
    WHY muted text when off: the header shows at a glance that this session sends no signals. */
 .notify-switch-icon {

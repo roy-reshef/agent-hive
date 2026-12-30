@@ -113,15 +113,18 @@ export function projectLabel(project: string): string {
 }
 
 /**
- * Name of a main bee: the session name, or the project folder when the
- * session has no name yet.
+ * Name of a main bee: the work item of a loop agent, else the session name,
+ * or the project folder when the session has no name yet.
  *
  * WHY the name first: many sessions run in one folder, and the folder alone
  * does not tell them apart.
+ * WHY the work item for a loop agent: its session name is the start of its
+ * first prompt, which is the same for every item.
  *
  * @param agent - The live session
  */
-export function agentLabel(agent: Pick<LiveAgent, 'name' | 'project'>): string {
+export function agentLabel(agent: Pick<LiveAgent, 'name' | 'project'> & Partial<Pick<LiveAgent, 'factory'>>): string {
+  if (agent.factory) return `${agent.factory.key}: ${agent.factory.title}`
   return agent.name.trim() || projectLabel(agent.project)
 }
 

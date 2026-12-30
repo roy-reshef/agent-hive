@@ -1,6 +1,7 @@
 /**
  * Tests for the BFF of agent control (lib/agent-tools/agent-control-proxy.ts):
- * continue a session, start a new claude, create a folder.
+ * continue a session, start a new claude, create a folder, start a work item
+ * and approve its plan.
  *
  * WHY: the browser may choose only the mode and the size. The folder and the
  * profile must come from ingest, which reads them from the session. Ingest's
@@ -32,7 +33,7 @@ vi.mock('@/lib/agent-tools/terminal-server', () => ({
   controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
 }))
 
-import { continueOptions, continueSession, createAgentDir, startNewAgent } from './agent-control-proxy'
+import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, startFactoryItem, startNewAgent } from './agent-control-proxy'
 
 const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
 const post = (body: unknown) =>
@@ -115,6 +116,37 @@ describe('createAgentDir', () => {
     expect((await createAgentDir(post(null), 'claude-code')).status).toBe(400)
     state.trusted = false
     expect((await createAgentDir(post({ path: '~/dev', name: 'new' }), 'claude-code')).status).toBe(403)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('startFactoryItem', () => {
+  it('forwards only the known fields', async () => {
+    state.answer = { status: 201, data: { name: 'claude-factory-RES-1-ab12', id: 'RES-1-ab12' } }
+    const body = { profile: 'personal', repo: '/w/app', title: 'T', key: 'RES-1', link: '', details: 'd', cols: 100, rows: 30, configDir: '/etc' }
+    const res = await startFactoryItem(post(body), 'claude-code')
+    expect(res.status).toBe(201)
+    expect(state.calls).toEqual([{
+      path: '/api/v1/factory/items',
+      method: 'POST',
+      body: { profile: 'personal', repo: '/w/app', title: 'T', key: 'RES-1', link: '', details: 'd', cols: 100, rows: 30 },
+    }])
+  })
+
+  it('refuses an untrusted request without asking ingest', async () => {
+    state.trusted = false
+    expect((await startFactoryItem(post({ title: 'T' }), 'claude-code')).status).toBe(403)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('approveFactoryPlan', () => {
+  it('asks ingest for the item, and refuses a bad id without asking', async () => {
+    state.answer = { status: 200, data: { told: true } }
+    expect(await (await approveFactoryPlan(post({}), 'claude-code', 'RES-1-ab12')).json()).toEqual({ told: true })
+    expect(state.calls).toEqual([{ path: '/api/v1/factory/items/RES-1-ab12/approve-plan', method: 'POST', body: {} }])
+    state.calls = []
+    expect((await approveFactoryPlan(post({}), 'claude-code', '../x')).status).toBe(400)
     expect(state.calls).toEqual([])
   })
 })

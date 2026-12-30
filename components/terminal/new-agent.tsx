@@ -3,11 +3,14 @@
 /**
  * New agent: the "+" in the left bar, its dialog, and the status of a new claude.
  *
- * WHAT: the dialog asks for claude or a shell, a profile and a directory (a
- * folder browser, see dir-picker.tsx), and for a claude also for its model
- * and its first task, both optional. Claude starts in the agenthive tmux
- * server (BFF POST /agents), and the New agent page of its tmux session
- * opens. That page asks for the status until claude has a session. A shell
+ * WHAT: the dialog asks for claude, a shell or a work item, a profile and a
+ * directory (a folder browser, see dir-picker.tsx). For a claude it also asks
+ * for its model and its first task, both optional. Claude starts in the
+ * agenthive tmux server (BFF POST /agents), and the New agent page of its tmux
+ * session opens. A work item (BFF POST /factory/items) takes a title, and
+ * optionally an id, a link and details. Its loop agent starts in a new
+ * worktree of the chosen repository, with the settings of Settings >
+ * Automation, and opens on the same New agent page. That page asks for the status until claude has a session. A shell
  * (BFF POST /shells) opens on its shell page, and the left bar lists it
  * while it runs (see sidebar-shells.tsx).
  * WHY a page by tmux session name: claude writes no transcript before the
@@ -31,14 +34,18 @@ import { usePolledToolApi, type PollOptions } from '@/lib/agent-tools/client/pol
 import type { AgentToolId } from '@/lib/agent-tools/types'
 import { AGENT_MODELS, AGENT_PROMPT_MAX_CHARS, type AgentModel, type NewAgentResponse, type NewAgentStatus } from '@/types/terminal'
 
-/** What the dialog starts: a claude, or a plain shell. */
-export type NewKind = 'claude' | 'shell'
+/** What the dialog starts: a claude, a plain shell, or the loop agent of a work item. */
+export type NewKind = 'claude' | 'shell' | 'item'
 
 /** The text of each kind in the dialog. */
 const KIND_TEXT: Record<NewKind, { option: string; title: string; start: string; failed: string }> = {
   claude: { option: 'Claude', title: 'New agent', start: 'Start claude', failed: 'Could not start claude' },
   shell: { option: 'Shell', title: 'New shell', start: 'Open shell', failed: 'Could not start the shell' },
+  item: { option: 'Work item', title: 'New work item', start: 'Start work item', failed: 'Could not start the work item' },
 }
+
+/** The BFF path that starts each kind. */
+const START_PATH: Record<NewKind, string> = { claude: '/agents', shell: '/shells', item: '/factory/items' }
 
 /** The models of the dialog; '' sends no model, so the profile's own setting applies. */
 const MODEL_OPTIONS: ReadonlyArray<{ value: AgentModel | ''; label: string }> = [
@@ -159,6 +166,8 @@ export function useNewAgentStatus(toolId: string, name: string): NewAgentStatus 
  * click would lose the text.
  * WHY no Start while the name field of a new folder is open: claude would
  * start in the folder around it.
+ * WHY no model for a work item: its loop agent and its agents take their
+ * models from Settings > Automation.
  *
  * @param toolId    - Current tool
  * @param onStarted - Gets what started and its tmux session name
@@ -185,12 +194,16 @@ export function NewAgentDialog({
   const folder = moved ?? firstState(dirs[0])
   const cwd = chosenDir(folder)
   const taskId = useId()
+  const titleId = useId()
+  const keyId = useId()
+  const linkId = useId()
   const [model, setModel] = useState<AgentModel | ''>('')
   const [task, setTask] = useState('')
+  const [item, setItem] = useState({ title: '', key: '', link: '' })
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
 
-  const blocked = starting || folder.naming || !profile || !cwd
+  const blocked = starting || folder.naming || !profile || !cwd || (kind === 'item' && !item.title.trim())
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -198,14 +211,16 @@ export function NewAgentDialog({
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch(toolUrl(toolId, kind === 'shell' ? '/shells' : '/agents'), {
+      const res = await fetch(toolUrl(toolId, START_PATH[kind]), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          profile, cwd, cols: 120, rows: 32,
-          ...(kind === 'claude' && model && { model }),
-          ...(kind === 'claude' && task.trim() && { prompt: task }),
-        }),
+        body: JSON.stringify(kind === 'item'
+          ? { profile, repo: cwd, cols: 120, rows: 32, ...item, details: task }
+          : {
+              profile, cwd, cols: 120, rows: 32,
+              ...(kind === 'claude' && model && { model }),
+              ...(kind === 'claude' && task.trim() && { prompt: task }),
+            }),
       })
       const data = await res.json().catch(() => ({})) as Partial<NewAgentResponse> & { error?: string }
       if (res.ok && data.name) {
@@ -228,7 +243,7 @@ export function NewAgentDialog({
   return createPortal(
     <div
       className="new-agent-backdrop"
-      onPointerDown={(event) => { if (event.target === event.currentTarget && !task.trim()) onClose() }}
+      onPointerDown={(event) => { if (event.target === event.currentTarget && !task.trim() && !item.title.trim()) onClose() }}
     >
       <form className="new-agent-dialog" role="dialog" aria-modal="true" aria-label={text.title} onSubmit={submit} onKeyDown={onKeyDown}>
         <div className="new-agent-title">{text.title}</div>
@@ -253,17 +268,57 @@ export function NewAgentDialog({
           recent={dirs}
           onMove={(change) => setMoved((prev) => change(prev ?? firstState(dirs[0])))}
         />
-        {kind === 'claude' && (
+        {kind === 'item' && (<>
           <div className="new-agent-field">
-            <label className="new-agent-label" htmlFor={taskId}>Task (optional)</label>
+            <label className="new-agent-label" htmlFor={titleId}>Title</label>
+            <input
+              id={titleId}
+              className="new-agent-input"
+              maxLength={200}
+              placeholder="What the item is about"
+              value={item.title}
+              autoFocus
+              onChange={(event) => setItem({ ...item, title: event.target.value })}
+            />
+          </div>
+          <div className="new-agent-pair">
+            <div className="new-agent-field">
+              <label className="new-agent-label" htmlFor={keyId}>Id (optional)</label>
+              <input
+                id={keyId}
+                className="new-agent-input"
+                maxLength={80}
+                placeholder="Such as RES-190"
+                value={item.key}
+                onChange={(event) => setItem({ ...item, key: event.target.value })}
+              />
+            </div>
+            <div className="new-agent-field">
+              <label className="new-agent-label" htmlFor={linkId}>Link (optional)</label>
+              <input
+                id={linkId}
+                className="new-agent-input"
+                maxLength={1000}
+                placeholder="The ticket"
+                value={item.link}
+                onChange={(event) => setItem({ ...item, link: event.target.value })}
+              />
+            </div>
+          </div>
+        </>)}
+        {kind !== 'shell' && (
+          <div className="new-agent-field">
+            <label className="new-agent-label" htmlFor={taskId}>{kind === 'item' ? 'Details (optional)' : 'Task (optional)'}</label>
             <textarea
               id={taskId}
               className="new-agent-input new-agent-task"
               rows={3}
               maxLength={AGENT_PROMPT_MAX_CHARS}
-              placeholder="What claude does first. Empty: it waits for you. Ctrl+Enter starts."
+              placeholder={kind === 'item'
+                ? 'What to do. The loop agent works in a new worktree of the chosen repository. Ctrl+Enter starts.'
+                : 'What claude does first. Empty: it waits for you. Ctrl+Enter starts.'}
               value={task}
-              autoFocus
+              autoFocus={kind === 'claude'}
               onChange={(event) => setTask(event.target.value)}
             />
           </div>

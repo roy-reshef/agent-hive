@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unit tests for agenthive-cli.sh, agenthive-hook.sh and agenthive-pane.sh.
+# Unit tests for agenthive-cli.sh, agenthive-hook.sh, agenthive-pane.sh and agenthive-gate.sh.
 # Run: bash scripts/test_agenthive_cli.sh
 # WHY fake tmux and claude on PATH: the tests check what the command sends to
 # tmux and claude, without a tmux server and without starting claude.
@@ -112,6 +112,21 @@ check "pane: the first prompt is the last argument, as written, and not in the e
 printf 'declare -x PATH="%s"\n' "$PATH" >"$TMP/pane.env"
 check "pane: no prompt adds no argument" "--model|opus|not in env|" \
   "$(AGENTHIVE_PROMPT=stale bash "$SCRIPTS/agenthive-pane.sh" "$TMP/pane.env" bash -c "$show_args" show --model opus)"
+printf 'declare -x PATH="%s"\nAGENTHIVE_ARGS=(%q %q)\nAGENTHIVE_PROMPT=%q\n' "$PATH" --agents '{"a": "b c"}' 'go on' >"$TMP/pane.env"
+check "pane: the extra arguments come before the prompt, each as one argument" '--model|opus|--agents|{"a": "b c"}|--|go on|not in env|' \
+  "$(bash "$SCRIPTS/agenthive-pane.sh" "$TMP/pane.env" bash -c "$show_args" show --model opus)"
+
+# --- agenthive-gate.sh ---
+# A fake curl: GATE_CURL_OUT is its answer, GATE_CURL_EXIT its exit code; it keeps its stdin.
+mkdir -p "$TMP/gatebin"
+printf '#!/usr/bin/env bash\ncat >"%s/curl.stdin"\nprintf "%%s" "${GATE_CURL_OUT:-}"\nexit "${GATE_CURL_EXIT:-0}"\n' "$TMP" >"$TMP/gatebin/curl"
+chmod +x "$TMP/gatebin/curl"
+out="$(echo '{"tool_name":"Agent"}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_OUT='{}' bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate)"
+check "gate: prints the answer of AgentHive" '{}' "$out"
+check "gate: sends the hook input" '{"tool_name":"Agent"}' "$(cat "$TMP/curl.stdin")"
+err="$(echo '{}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_EXIT=7 bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate 2>&1 >/dev/null)"
+check "gate: no answer blocks the call (exit 2)" 2 "$(echo '{}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_EXIT=7 bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate >/dev/null 2>&1; echo $?)"
+check "gate: no answer tells claude why" yes "$(yes_if matches 'gate of this work item is closed' "$err")"
 
 # --- session_id_from_json (hook) ---
 check "hook: compact JSON" "abc-123" "$(session_id_from_json '{"session_id":"abc-123","source":"startup"}')"
