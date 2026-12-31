@@ -1,29 +1,36 @@
 /**
  * Software factory API: the work items and the gate of their loop agents.
  *
- *   GET  /api/v1/factory/folder?path=            what a picked folder is (FactoryFolder)
  *   POST /api/v1/factory/items                   start a work item (StartFactoryItemRequest); { name, id }
- *   POST /api/v1/factory/items/:id/approve-plan  approve its plan, and tell its loop agent (ApprovePlanResponse)
+ *   POST /api/v1/factory/items/:id/approve-plan  approve its plan, and make its worktrees (ApprovePlanResponse)
  *   POST /api/v1/factory/items/:id/gate          the gate hook of its loop agent: hook input in, hook answer out
  *
- * WHAT: a start finds the repository of the picked folder (or makes one when
- * you ask), makes the item's worktree from its main branch, copies the
- * instruction files that git ignores, stores the item, and starts its loop
- * agent in the agenthive tmux server, in the worktree, with its agents and
- * its gate.
- * WHY the first three need the control token: the folder route shows the
- * folders of this machine, the start runs a claude that changes code, and
- * the approval lets the coder start.
+ * WHAT: a start makes the item folder in the work folder of the profile,
+ * stores the item, and starts its loop agent in the agenthive tmux server, in
+ * that folder, with its agents, its gate, and the repositories of the work
+ * folder in its first prompt. The gate takes the Repositories list of the
+ * plan when the loop agent writes the plan file. After you approve the plan
+ * (at once, for a plan that needs no approval), AgentHive clones and fetches
+ * the repositories of the plan, makes a worktree of each in the item folder,
+ * copies the instruction files that git ignores, and tells the loop agent.
+ * WHY one plan for many repositories: a change across repositories (an API
+ * and its client, say) needs one plan, and one coder that sees all of it.
+ * WHY AgentHive, not an agent, clones and makes the worktrees: it knows the
+ * worktrees of each item, and a clone waits for your approval in code.
+ * WHY the first two need the control token: the start runs a claude that
+ * changes code, and the approval lets AgentHive clone and the coder start.
  * WHY the gate needs no token: the hook in the pane has none (the pane env is
- * clean, see terminal/shell.ts). The gate approves nothing: it only answers,
- * and counts the starts of the coder.
+ * clean, see terminal/shell.ts). The gate approves only a plan whose
+ * repositories are all in the work folder, while "Approve the plan" is off.
  *
  * @module ingest/api/factory
  */
 
 import { execFile } from 'child_process';
 import { randomBytes } from 'crypto';
+import { mkdir } from 'fs/promises';
 import os from 'os';
+import path from 'path';
 import { promisify } from 'util';
 import { Hono, type Context } from 'hono';
 import { getConfig } from '../config/index.js';
@@ -32,25 +39,43 @@ import { getDatabase } from '../db/index.js';
 import { readAutomationSettings } from '../db/automation-settings.js';
 import {
   approveFactoryPlan,
+  clearRepoErrors,
   countCoderRun,
   deleteFactoryItem,
   factoryItemsOfTmux,
   getFactoryItem,
   insertFactoryItem,
+  planReposOf,
+  setPlanRepos,
+  setRepoResult,
+  type FactoryItem,
+  type ItemRepo,
 } from '../db/factory-items.js';
-import { gateAnswer, gateDecision, parseGateCall } from '../automation/gate.js';
+import { gateAnswer, gateDecision, isPlanWrite, parseGateCall } from '../automation/gate.js';
 import { itemPrompt, loopAgentArgs, loopSettings, loopTmuxName, newItemId } from '../automation/loop-agent.js';
+import { PLAN_FILE, needsApproval, planRepos } from '../automation/plan-repos.js';
 import { automationValues } from '../automation/settings.js';
-import { copyLocalInstructions, ensureWorktree, folderKind, initRepo, itemBranch, itemFolder } from '../automation/worktree.js';
+import {
+  cloneRepo,
+  copyLocalInstructions,
+  ensureWorktree,
+  fetchOrigin,
+  fullPath,
+  initRepo,
+  itemBranch,
+  itemFolder,
+  workRepos,
+  type WorkRepo,
+} from '../automation/worktree.js';
 import { getProfilePlanUsage, type UsageWindow } from '../usage/plan-usage.js';
 import { CONTROL_TOKEN_HEADER, controlTokenFromEnv, tmuxSocketFromEnv, tokenMatches } from '../terminal/control.js';
-import { profileConfigDir, resolveAgentDir, startAgentSession, type AgentTarget } from '../terminal/agent.js';
+import { profileConfigDir, startAgentSession, type AgentTarget } from '../terminal/agent.js';
 import { isDirectory, removeFile, writeEnvFile } from '../terminal/shell.js';
 import { listSessionPanes, tmuxEnv, type SessionPane } from '../terminal/tmux.js';
 import { sendStopRequest } from '../terminal/job-cancel.js';
 import { listProfiles } from './profiles.js';
 import { parseCells } from './terminal.js';
-import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse, type FactoryFolder } from '../../types/automation.js';
+import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse } from '../../types/automation.js';
 import { AGENT_PROMPT_MAX_CHARS } from '../../types/terminal.js';
 
 const execFileAsync = promisify(execFile);
@@ -60,8 +85,12 @@ const TITLE_MAX_CHARS = 200;
 const KEY_MAX_CHARS = 80;
 const LINK_MAX_CHARS = 1_000;
 
-/** What the loop agent reads after you approve its plan. */
-export const PLAN_APPROVED_TEXT = 'The user approved the plan in AgentHive. Go on: give the item and the plan to the coder.';
+/** How many times AgentHive tries to tell the loop agent, and the pause between two tries. */
+const TELL_TRIES = 12;
+const TELL_PAUSE_MS = 5_000;
+
+/** Longest git error that the loop agent and the session page get. */
+const REASON_MAX_CHARS = 300;
 
 /** What the routes need. Tests pass fakes. */
 export interface FactoryDeps {
@@ -73,11 +102,17 @@ export interface FactoryDeps {
   home: string;
   /** True when a path is a folder */
   isDir: (dir: string) => boolean;
-  /** What a picked folder is for a work item (see automation/worktree.ts) */
-  folderKind: (folder: string) => Promise<FactoryFolder>;
-  /** Make a folder a git repository with an empty first commit */
+  /** Make a folder, and the folders above it */
+  makeDir: (dir: string) => Promise<unknown>;
+  /** The repositories of a work folder (see automation/worktree.ts) */
+  workRepos: (workFolder: string) => Promise<WorkRepo[]>;
+  /** Clone a repository into the work folder */
+  cloneRepo: (url: string, target: string) => Promise<void>;
+  /** Make a new repository with an empty first commit */
   initRepo: (folder: string) => Promise<void>;
-  /** Make the worktree of an item, or use it again */
+  /** Get the newest commits of origin; never fails */
+  fetchOrigin: (repo: string) => Promise<unknown>;
+  /** Make a worktree of an item, or use it again */
   ensureWorktree: (repo: string, folder: string, branch: string) => Promise<unknown>;
   /** Copy the instruction files that git ignores into the worktree */
   copyInstructions: (repo: string, worktree: string) => Promise<unknown>;
@@ -96,6 +131,8 @@ export interface FactoryDeps {
   /** Four hex characters for a new item id */
   random: () => string;
   now: () => Date;
+  /** Waits ms milliseconds */
+  sleep: (ms: number) => Promise<void>;
 }
 
 /**
@@ -126,8 +163,11 @@ export function defaultFactoryDeps(env: NodeJS.ProcessEnv = process.env): Factor
     profiles: listProfiles,
     home: os.homedir(),
     isDir: isDirectory,
-    folderKind,
+    makeDir: (dir) => mkdir(dir, { recursive: true }),
+    workRepos,
+    cloneRepo,
     initRepo,
+    fetchOrigin,
     ensureWorktree,
     copyInstructions: copyLocalInstructions,
     startAgent: (target, size) => startAgentSession(target, size, { socket, repoRoot, env, run, writeEnvFile, removeFile }),
@@ -146,6 +186,7 @@ export function defaultFactoryDeps(env: NodeJS.ProcessEnv = process.env): Factor
     repoRoot,
     random: () => randomBytes(2).toString('hex'),
     now: () => new Date(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
 }
 
@@ -174,39 +215,101 @@ export function parseItemFields(body: Record<string, unknown>): ItemFields | { e
   return fields;
 }
 
-/** Where a work item works. */
-interface ItemPlace {
-  /** The repository of the worktree */
-  repo: string;
-  /** The picked folder above the repository, which the agents may read; or null */
-  readDir: string | null;
-  /** Make the repository first */
-  initRepo: boolean;
+/**
+ * The work folder of a profile, as a full path.
+ *
+ * @param setting - The "Work folder" setting; '' when it is not set
+ * @param home    - The home folder
+ * @param isDir   - True when a path is a folder
+ * @returns The folder, or the reason a work item cannot start
+ */
+export function workFolderOf(setting: string, home: string, isDir: (dir: string) => boolean): { dir: string } | { error: string } {
+  if (!setting) return { error: 'Set the work folder of this profile in Settings > Automation > Git.' };
+  const dir = fullPath(setting, home);
+  return isDir(dir) ? { dir } : { error: `The work folder ${setting} is not a folder. Change it in Settings > Automation > Git.` };
 }
 
 /**
- * Where a new work item works, from the folder you picked.
+ * An error as one short line, for the loop agent and the session page.
  *
- * WHAT: in a repository, its top folder. Above repositories, the one that
- * you chose, and the picked folder to read. In neither, the folder itself,
- * only when you asked to make it a repository.
- * WHY the chosen repository must be in the list: only a repository below the
- * picked folder can be the place, not any path that the request names.
+ * WHY one line: a new line typed into the pane would send the text early.
  *
- * @param found  - What the picked folder is (folderKind)
- * @param folder - The picked folder
- * @param body   - The request body, for repo and initRepo
+ * @param err - The error, such as a failed git command
  */
-export function itemPlace(found: FactoryFolder, folder: string, body: Record<string, unknown>): ItemPlace | { error: string } {
-  if (found.kind === 'repo') return { repo: found.repo, readDir: null, initRepo: false };
-  if (found.kind === 'parent') {
-    return typeof body.repo === 'string' && found.repos.includes(body.repo)
-      ? { repo: body.repo, readDir: folder, initRepo: false }
-      : { error: 'Pick the repository of the work item' };
+export function reasonOf(err: unknown): string {
+  const text = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
+  return text.length > REASON_MAX_CHARS ? `${text.slice(0, REASON_MAX_CHARS)}…` : text;
+}
+
+/**
+ * What the loop agent reads when the worktrees of its plan are ready.
+ *
+ * @param branch - The branch of the item
+ * @param repos  - The repositories of the plan, with their worktrees
+ */
+export function readyText(branch: string, repos: readonly ItemRepo[]): string {
+  const where = repos.map((repo) => `${repo.path} at ${repo.worktree}`).join('; ');
+  return `The plan is approved, and AgentHive made the worktrees of the plan, each on the branch ${branch}: ${where}. Go on: give the item and the plan to the coder.`;
+}
+
+/**
+ * Type a message into the pane of the loop agent of an item.
+ *
+ * WHY more than one try: the message waits while you type in its prompt box
+ * or answer a dialog there.
+ *
+ * @param deps - tmux and a clock
+ * @param item - The item
+ * @param text - The message, one line
+ * @returns True when the loop agent got it
+ */
+async function tellLoopAgent(deps: FactoryDeps, item: FactoryItem, text: string): Promise<boolean> {
+  for (let attempt = 0; attempt < TELL_TRIES; attempt++) {
+    if (attempt > 0) await deps.sleep(TELL_PAUSE_MS);
+    const pane = [...(await deps.listPanes()).values()].find((each) => each.tmuxSession === item.tmuxSession);
+    if (!pane) return false;
+    if ('sent' in (await deps.sendPrompt(pane.paneId, text))) return true;
   }
-  return body.initRepo === true
-    ? { repo: folder, readDir: null, initRepo: true }
-    : { error: 'This folder is not a git repository' };
+  return false;
+}
+
+/**
+ * Make the worktrees of the plan of an item, then tell its loop agent.
+ *
+ * WHAT: for each repository of the plan that has no worktree yet: clone it
+ * into the work folder, or make it new, when the plan says so and it is not
+ * there yet; get the newest commits of origin; make its worktree at the same
+ * path in the item folder on the branch of the item; copy the instruction
+ * files that git ignores. It stops at the first failure, stores why, and
+ * tells the loop agent to stop.
+ *
+ * @param deps - git, tmux and a clock
+ * @param db   - Open DB
+ * @param id   - The item id
+ */
+export async function makeItemWorktrees(deps: FactoryDeps, db: ReturnType<typeof getDatabase>, id: string): Promise<void> {
+  const item = getFactoryItem(db, id);
+  if (!item) return;
+  clearRepoErrors(db, id);
+  for (const repo of planReposOf(db, id)) {
+    if (repo.worktree) continue;
+    const source = path.join(item.workFolder, repo.path);
+    const worktree = path.join(item.folder, repo.path);
+    try {
+      if (repo.kind === 'clone' && !deps.isDir(source)) await deps.cloneRepo(repo.url, source);
+      if (repo.kind === 'new' && !deps.isDir(path.join(source, '.git'))) await deps.initRepo(source);
+      await deps.fetchOrigin(source);
+      await deps.ensureWorktree(source, worktree, item.branch);
+      await deps.copyInstructions(source, worktree);
+      setRepoResult(db, id, repo.path, { worktree });
+    } catch (err) {
+      const reason = reasonOf(err);
+      setRepoResult(db, id, repo.path, { error: reason });
+      await tellLoopAgent(deps, item, `AgentHive could not make the worktree of ${repo.path}: ${reason} Tell the user, and stop.`);
+      return;
+    }
+  }
+  await tellLoopAgent(deps, item, readyText(item.branch, planReposOf(db, id)));
 }
 
 /**
@@ -216,6 +319,19 @@ export function itemPlace(found: FactoryFolder, folder: string, body: Record<str
  */
 export function createFactoryRoutes(deps: FactoryDeps): Hono {
   const routes = new Hono();
+  /** The items whose worktrees AgentHive makes now. */
+  const preparing = new Set<string>();
+
+  /**
+   * Make the worktrees of an item in the background, once at a time.
+   *
+   * @param id - The item id
+   */
+  const prepare = (id: string): void => {
+    if (preparing.has(id)) return;
+    preparing.add(id);
+    void makeItemWorktrees(deps, getDatabase(), id).finally(() => preparing.delete(id));
+  };
 
   /** A 403/401 response when the request may not start or approve, else null. */
   const deny = (c: Context): Response | null => {
@@ -225,14 +341,6 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     }
     return null;
   };
-
-  routes.get('/api/v1/factory/folder', async (c) => {
-    const denied = deny(c);
-    if (denied) return denied;
-    const folder = resolveAgentDir(c.req.query('path'), deps.home, deps.isDir);
-    if ('error' in folder) return c.json({ error: folder.error }, 400);
-    return c.json(await deps.folderKind(folder.dir) satisfies FactoryFolder);
-  });
 
   routes.post('/api/v1/factory/items', async (c) => {
     const denied = deny(c);
@@ -245,15 +353,13 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     const profile = deps.profiles().find((each) => each.name === body.profile);
     const config = profileConfigDir(body.profile, deps.profiles());
     if (!profile || 'error' in config) return c.json({ error: 'error' in config ? config.error : 'Unknown profile' }, 400);
-    const picked = resolveAgentDir(body.folder, deps.home, deps.isDir);
-    if ('error' in picked) return c.json({ error: picked.error }, 400);
-    const place = itemPlace(await deps.folderKind(picked.dir), picked.dir, body);
-    if ('error' in place) return c.json({ error: place.error }, 400);
     const fields = parseItemFields(body);
     if ('error' in fields) return c.json({ error: fields.error }, 400);
 
     const db = getDatabase();
     const values = automationValues(readAutomationSettings(db, profile.name));
+    const work = workFolderOf(String(values['git.workFolder']), deps.home, deps.isDir);
+    if ('error' in work) return c.json({ error: work.error }, 400);
     if (values.paused === true) return c.json({ error: 'The factory of this profile is paused (Settings > Automation > Loop).' }, 409);
     const runningNames = [...(await deps.listPanes()).values()].map((pane) => pane.tmuxSession);
     const running = factoryItemsOfTmux(db, runningNames).filter((item) => item.profile === profile.name).length;
@@ -266,34 +372,32 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     if (usage !== null && usage > usageLimit) {
       return c.json({ error: `The 5-hour plan usage of this profile is ${usage}%, above the limit of ${usageLimit}% (Settings > Automation > Limits).` }, 409);
     }
-    const args = loopAgentArgs(values, place.readDir);
+    const args = loopAgentArgs(values, work.dir);
     if ('error' in args) return c.json({ error: args.error }, 400);
 
     const id = newItemId(fields.key || fields.title, deps.random());
-    const worktree = itemFolder(String(values['git.worktreeRoot']), place.repo, id, deps.home);
+    const folder = itemFolder(String(values['git.worktreeRoot']), work.dir, id, deps.home);
     const branch = itemBranch(String(values['git.branchPattern']), id);
     try {
-      if (place.initRepo) await deps.initRepo(place.repo);
+      await deps.makeDir(folder);
     } catch (err) {
-      return c.json({ error: `Could not make the git repository: ${(err as Error).message}` }, 400);
+      return c.json({ error: `Could not make the folder of the item: ${reasonOf(err)}` }, 400);
     }
-    try {
-      await deps.ensureWorktree(place.repo, worktree, branch);
-      await deps.copyInstructions(place.repo, worktree);
-    } catch (err) {
-      return c.json({ error: `Could not make the worktree: ${(err as Error).message}` }, 400);
-    }
+    const repos = await deps.workRepos(work.dir);
     const name = loopTmuxName(id);
     insertFactoryItem(db, {
       id, profile: profile.name, key: fields.key || id, title: fields.title, link: fields.link,
-      repo: place.repo, folder: worktree, branch, tmuxSession: name, createdAt: deps.now().toISOString(), planApprovedAt: null, coderRuns: 0,
+      workFolder: work.dir, folder, branch, tmuxSession: name, createdAt: deps.now().toISOString(), planApprovedAt: null, coderRuns: 0,
     });
     try {
       await deps.startAgent({
         name,
-        cwd: worktree,
+        cwd: folder,
         configDir: config.configDir,
-        prompt: itemPrompt({ key: fields.key || id, title: fields.title, link: fields.link, details: fields.details, readDir: place.readDir }),
+        prompt: itemPrompt({
+          key: fields.key || id, title: fields.title, link: fields.link, details: fields.details,
+          workFolder: work.dir, planFile: path.join(folder, PLAN_FILE), repos,
+        }),
         settings: loopSettings(deps.repoRoot, deps.gateUrl(id), values['loop.writeOnlyWorktree'] === true),
         args,
       }, { cols, rows });
@@ -312,28 +416,43 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     const db = getDatabase();
     const item = getFactoryItem(db, id);
     if (!item) return c.json({ error: 'Unknown work item' }, 404);
+    if (planReposOf(db, id).length === 0) return c.json({ error: 'The plan of this item has no Repositories list yet.' }, 409);
     approveFactoryPlan(db, id, deps.now());
-    const pane = [...(await deps.listPanes()).values()].find((each) => each.tmuxSession === item.tmuxSession);
-    if (!pane) return c.json({ told: false, error: 'The loop agent of this item does not run.' } satisfies ApprovePlanResponse);
-    const sent = await deps.sendPrompt(pane.paneId, PLAN_APPROVED_TEXT);
-    return c.json(('sent' in sent ? { told: true } : { told: false, error: sent.error }) satisfies ApprovePlanResponse);
+    prepare(id);
+    return c.json({ started: true } satisfies ApprovePlanResponse);
   });
 
-  // WHY the body first: after it, the read, the decision and the count run
-  // with no await between them, so two calls cannot both take the last round.
+  // WHY the body and the repositories of the work folder first: after them,
+  // the read, the decision and the count run with no await between them, so
+  // two calls cannot both take the last round.
   routes.post('/api/v1/factory/items/:id/gate', async (c) => {
     const call = parseGateCall(await c.req.json().catch(() => null));
     const id = c.req.param('id');
     const db = getDatabase();
-    const item = FACTORY_ITEM_ID_REGEX.test(id) ? getFactoryItem(db, id) : undefined;
-    if (!item) return c.json(gateAnswer({ deny: 'AgentHive does not know this work item. Tell the user, and stop.' }));
+    const found = FACTORY_ITEM_ID_REGEX.test(id) ? getFactoryItem(db, id) : undefined;
+    if (!found) return c.json(gateAnswer({ deny: 'AgentHive does not know this work item. Tell the user, and stop.' }));
     if (!call) return c.json(gateAnswer({ deny: 'AgentHive could not read this call. Tell the user, and stop.' }));
-    const decision = gateDecision(
-      call,
-      { planApproved: item.planApprovedAt !== null, coderRuns: item.coderRuns },
-      automationValues(readAutomationSettings(db, item.profile)),
-    );
+    const planFile = path.join(found.folder, PLAN_FILE);
+    // WHY only for the plan file: reading the work folder takes time.
+    const known = isPlanWrite(call, planFile) ? (await deps.workRepos(found.workFolder)).map((repo) => repo.path) : [];
+    const item = getFactoryItem(db, id) ?? found;
+    const repos = planReposOf(db, id);
+    const values = automationValues(readAutomationSettings(db, item.profile));
+    const decision = gateDecision(call, {
+      planFile,
+      planWritten: repos.length > 0,
+      planApproved: item.planApprovedAt !== null,
+      reposReady: repos.length > 0 && repos.every((repo) => repo.worktree !== null),
+      coderRuns: item.coderRuns,
+    }, values, (text) => planRepos(text, known));
     if ('pass' in decision && decision.coderRun) countCoderRun(db, id);
+    if ('pass' in decision && decision.repos) {
+      setPlanRepos(db, id, decision.repos);
+      if (!needsApproval(values['approvals.afterPlan'] === true, decision.repos)) {
+        approveFactoryPlan(db, id, deps.now());
+        prepare(id);
+      }
+    }
     return c.json(gateAnswer(decision));
   });
 

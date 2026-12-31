@@ -8,8 +8,8 @@
  * session, send what you chose, open the new claude's or shell's page, show
  * why a start failed, and close on Escape or a click outside it. It must not
  * lose a typed task, and not start in the wrong folder while you name a new one.
- * A work item must go to a repository: of the folder, chosen below it, or a
- * new one only when you ask for that folder.
+ * A work item must start in the work folder of its profile, with no folder
+ * browser, and not start while the profile has none.
  */
 
 import '@testing-library/jest-dom/vitest'
@@ -40,13 +40,14 @@ function sentBody(fetchSpy: ReturnType<typeof stubBff>) {
   return JSON.parse(String(fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body))
 }
 
-/** A fake BFF: control on or off, sessions of each profile, what each folder is, and the answer to a start. */
-function stubBff(opts: { available: boolean; start?: { status: number; body: unknown }; folders?: Record<string, unknown> }) {
-  const folders: Record<string, unknown> = { '/w/personal-new': { kind: 'repo', repo: '/w/personal-new' }, ...opts.folders }
+/** A fake BFF: control on or off, sessions and the work folder of each profile, and the answer to a start. */
+function stubBff(opts: { available: boolean; start?: { status: number; body: unknown } }) {
+  const workFolders: Record<string, string> = { personal: '/w', default: '' }
   const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.startsWith('/api/agent-tools/claude-code/factory/folder?')) {
-      const folder = new URL(url, 'http://x').searchParams.get('path') ?? ''
-      return Response.json(folders[folder] ?? { kind: 'plain' })
+    const settings = /^\/api\/agent-tools\/claude-code\/automation\/settings\/([^/?]+)$/.exec(url)
+    if (settings) {
+      const profile = decodeURIComponent(settings[1])
+      return Response.json({ profile, settings: [{ key: 'git.workFolder', value: workFolders[profile] ?? '' }] })
     }
     const starts = ['/api/agent-tools/claude-code/agents', '/api/agent-tools/claude-code/shells', '/api/agent-tools/claude-code/factory/items']
     if (starts.includes(url) && init?.method === 'POST') {
@@ -154,65 +155,40 @@ describe('NewAgentButton', () => {
     expect(sentBody(fetchSpy)).toEqual({ profile: 'personal', cwd: '/w/personal-new', cols: 120, rows: 32 })
   })
 
-  it('starts a work item in the chosen repository, then opens the page of its loop agent', async () => {
+  it('starts a work item in the work folder of the profile, then opens the page of its loop agent', async () => {
     const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-factory-RES-1-ab12', id: 'RES-1-ab12' } } })
     render(<NewAgentButton />)
     fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Work item' }))
     expect(screen.getByRole('dialog', { name: 'New work item' })).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: 'Model' })).not.toBeInTheDocument()
-    await waitFor(() => expect(startsIn()).toBe('Start in /w/personal-new'))
+    expect((await screen.findByText(/^Work folder/)).textContent).toBe('Work folder /w')
+    expect(screen.queryByText(/^Start in/)).not.toBeInTheDocument()
 
     // No title: nothing to start.
     expect(screen.getByRole('button', { name: 'Start work item' })).toBeDisabled()
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Add a button' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Id (optional)' }), { target: { value: 'RES-1' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Details (optional)' }), { target: { value: 'On the home page.' } })
-    expect((await screen.findByText(/^Repository/)).textContent).toBe('Repository /w/personal-new')
     fireEvent.click(screen.getByRole('button', { name: 'Start work item' }))
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/claude-code/agents/claude-factory-RES-1-ab12'))
     const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(post?.[0]).toBe('/api/agent-tools/claude-code/factory/items')
     expect(sentBody(fetchSpy)).toEqual({
-      profile: 'personal', folder: '/w/personal-new', cols: 120, rows: 32, title: 'Add a button', key: 'RES-1', link: '', details: 'On the home page.',
+      profile: 'personal', cols: 120, rows: 32, title: 'Add a button', key: 'RES-1', link: '', details: 'On the home page.',
     })
   })
 
-  it('asks which repository below the folder, and sends the one you choose', async () => {
-    const repos = ['/w/personal-new/api', '/w/personal-new/web']
-    const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-factory-a-ab12' } }, folders: { '/w/personal-new': { kind: 'parent', repos } } })
+  it('does not start a work item while the profile has no work folder', async () => {
+    stubBff({ available: true })
     render(<NewAgentButton />)
     fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Work item' }))
-    const select = await screen.findByRole('combobox', { name: 'Repository' })
-    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['api', 'web'])
-    fireEvent.change(select, { target: { value: '/w/personal-new/web' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'default' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'A' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Start work item' }))
-    await waitFor(() => expect(push).toHaveBeenCalled())
-    expect(sentBody(fetchSpy)).toMatchObject({ folder: '/w/personal-new', repo: '/w/personal-new/web' })
-  })
-
-  it('starts in a plain folder only after you ask to make it a repository, for that folder only', async () => {
-    const fetchSpy = stubBff({ available: true, start: { status: 201, body: { name: 'claude-factory-a-ab12' } }, folders: { '/w/personal-new': { kind: 'plain' } } })
-    render(<NewAgentButton />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New agent or shell' }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Work item' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'A' } })
-    const make = await screen.findByRole('checkbox', { name: /Make it one/ })
+    expect(await screen.findByText(/has no work folder/)).toHaveTextContent('Set it in Settings > Automation > Git.')
     expect(screen.getByRole('button', { name: 'Start work item' })).toBeDisabled()
-    fireEvent.click(make)
-    expect(screen.getByRole('button', { name: 'Start work item' })).toBeEnabled()
-
-    typePath('/w/other')
-    expect(await screen.findByRole('checkbox', { name: /Make it one/ })).not.toBeChecked()
-    expect(screen.getByRole('button', { name: 'Start work item' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('checkbox', { name: /Make it one/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Start work item' }))
-    await waitFor(() => expect(push).toHaveBeenCalled())
-    expect(sentBody(fetchSpy)).toMatchObject({ folder: '/w/other', initRepo: true })
-    expect(sentBody(fetchSpy)).not.toHaveProperty('repo')
   })
 
   it("shows why the start failed, and stays open", async () => {

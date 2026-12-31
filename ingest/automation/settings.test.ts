@@ -124,8 +124,12 @@ describe('parseAutomationValue', () => {
     expect(parseAutomationValue(def('git.branchPattern'), 'agent/x')).toEqual({ error: 'The branch name needs {item}' });
     expect(parseAutomationValue(def('git.branchPattern'), 'a b/{item}')).toHaveProperty('error');
     expect(parseAutomationValue(def('git.worktreeRoot'), '/tmp/wt')).toEqual({ value: '/tmp/wt' });
-    expect(parseAutomationValue(def('git.worktreeRoot'), '{parent}/wt')).toEqual({ value: '{parent}/wt' });
+    expect(parseAutomationValue(def('git.worktreeRoot'), '{work}/wt')).toEqual({ value: '{work}/wt' });
+    expect(parseAutomationValue(def('git.worktreeRoot'), '{parent}/wt')).toHaveProperty('error');
     expect(parseAutomationValue(def('git.worktreeRoot'), 'wt')).toHaveProperty('error');
+    expect(parseAutomationValue(def('git.workFolder'), '~/work')).toEqual({ value: '~/work' });
+    expect(parseAutomationValue(def('git.workFolder'), '{work}/x')).toHaveProperty('error');
+    expect(parseAutomationValue(def('git.workFolder'), '  ')).toEqual({ value: '' });
     expect(parseAutomationValue(def('git.worktreeRoot'), '  ')).toEqual({ error: 'Enter a value' });
   });
 });

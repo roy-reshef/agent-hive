@@ -75,10 +75,10 @@ export function openDatabase(config: DatabaseConfig): Database.Database {
  *
  * WHY a rebuild, not migration steps: the DB is an index of the session
  * files, so ingest can make it again. Only session_notes, mission_pins, the
- * metrics log, the reminders, the automation settings and the factory items (KEPT_TABLES) hold data that the files do not
+ * metrics log, the reminders, the automation settings and the factory items with their repositories (KEPT_TABLES) hold data that the files do not
  * have, and a rebuild keeps them.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Tables that schema.sql makes; initSchema checks that they exist. */
 const SCHEMA_TABLES = [
@@ -96,17 +96,19 @@ const SCHEMA_TABLES = [
   'reminders',
   'automation_settings',
   'factory_items',
+  'factory_item_repos',
 ];
 
 /**
  * The tables a rebuild leaves in place: the metrics log (db/metrics-log.ts),
  * the reminders (db/reminders.ts), the automation settings
- * (db/automation-settings.ts) and the factory items (db/factory-items.ts).
+ * (db/automation-settings.ts) and the factory items with their repositories
+ * (db/factory-items.ts).
  *
  * WHY in place, not read out and put back as the notes and the pins: the log
  * grows every day, and the rows of these tables do not refer to the index.
  */
-const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen', 'reminders', 'automation_settings', 'factory_items']);
+const KEPT_TABLES: ReadonlySet<string> = new Set(['agent_phases', 'session_seen', 'reminders', 'automation_settings', 'factory_items', 'factory_item_repos']);
 
 /**
  * Make the schema of the open database current.

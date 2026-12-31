@@ -33,7 +33,7 @@ vi.mock('@/lib/agent-tools/terminal-server', () => ({
   controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
 }))
 
-import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, factoryFolder, startFactoryItem, startNewAgent } from './agent-control-proxy'
+import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, startFactoryItem, startNewAgent } from './agent-control-proxy'
 
 const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
 const post = (body: unknown) =>
@@ -129,7 +129,7 @@ describe('startFactoryItem', () => {
     expect(state.calls).toEqual([{
       path: '/api/v1/factory/items',
       method: 'POST',
-      body: { profile: 'personal', folder: '/w/work', repo: '/w/work/app', initRepo: false, title: 'T', key: 'RES-1', link: '', details: 'd', cols: 100, rows: 30 },
+      body: { profile: 'personal', title: 'T', key: 'RES-1', link: '', details: 'd', cols: 100, rows: 30 },
     }])
   })
 
@@ -140,28 +140,10 @@ describe('startFactoryItem', () => {
   })
 })
 
-describe('factoryFolder', () => {
-  const withPath = (folder: string) => ({
-    headers: new Headers(),
-    method: 'GET',
-    nextUrl: new URL(`http://127.0.0.1:3030/x?path=${encodeURIComponent(folder)}`),
-  }) as unknown as NextRequest
-
-  it('asks ingest about the folder, and refuses an untrusted request without asking', async () => {
-    state.answer = { status: 200, data: { kind: 'parent', repos: ['/w/work/app'] } }
-    expect(await (await factoryFolder(withPath('~/work'), 'claude-code')).json()).toEqual({ kind: 'parent', repos: ['/w/work/app'] })
-    expect(state.calls).toEqual([{ path: '/api/v1/factory/folder?path=%7E%2Fwork', method: 'GET', body: undefined }])
-    state.calls = []
-    state.trusted = false
-    expect((await factoryFolder(withPath('/w'), 'claude-code')).status).toBe(403)
-    expect(state.calls).toEqual([])
-  })
-})
-
 describe('approveFactoryPlan', () => {
   it('asks ingest for the item, and refuses a bad id without asking', async () => {
-    state.answer = { status: 200, data: { told: true } }
-    expect(await (await approveFactoryPlan(post({}), 'claude-code', 'RES-1-ab12')).json()).toEqual({ told: true })
+    state.answer = { status: 200, data: { started: true } }
+    expect(await (await approveFactoryPlan(post({}), 'claude-code', 'RES-1-ab12')).json()).toEqual({ started: true })
     expect(state.calls).toEqual([{ path: '/api/v1/factory/items/RES-1-ab12/approve-plan', method: 'POST', body: {} }])
     state.calls = []
     expect((await approveFactoryPlan(post({}), 'claude-code', '../x')).status).toBe(400)

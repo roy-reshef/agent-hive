@@ -43,9 +43,7 @@ import type { BackgroundWork, LiveSignals } from '../providers/types.js';
 import { lastSentences, shortLine } from '../text.js';
 import { isTraceSource, type TraceSource } from '../../types/trace.js';
 import type { LiveAgent, LiveAgentsResponse, LiveWorker } from '../../types/hive.js';
-import { readAutomationSettings } from '../db/automation-settings.js';
-import { factoryItemsOfTmux, factoryItemView } from '../db/factory-items.js';
-import { automationValues } from '../automation/settings.js';
+import { factoryItemsOfTmux, factoryItemView, planReposOf } from '../db/factory-items.js';
 
 export const liveAgentsRoutes = new Hono();
 
@@ -350,7 +348,7 @@ function newPaneAgents(
  * The agents with the work item of each loop agent (software factory).
  *
  * WHAT: an agent whose pane is in the tmux session of a work item gets that
- * item, with its plan approval as the current setting of its profile says.
+ * item, with where its plan is and the repositories of the plan.
  * WHY by tmux session: AgentHive names the session when it starts the loop
  * agent, before claude has a session id, and the name stays after /clear.
  *
@@ -362,14 +360,9 @@ export function withFactoryItems(db: Database.Database, agents: LiveAgent[], pan
   const items = new Map(factoryItemsOfTmux(db, [...new Set([...panes.values()].map((pane) => pane.tmuxSession))])
     .map((item) => [item.tmuxSession, item]));
   if (items.size === 0) return agents;
-  const approvalOn = new Map<string, boolean>();
-  const isOn = (profile: string): boolean => {
-    if (!approvalOn.has(profile)) approvalOn.set(profile, automationValues(readAutomationSettings(db, profile))['approvals.afterPlan'] === true);
-    return approvalOn.get(profile)!;
-  };
   return agents.map((agent) => {
     const item = items.get(panes.get(agent.sessionId)?.tmuxSession ?? '');
-    return item ? { ...agent, factory: factoryItemView(item, isOn(item.profile)) } : agent;
+    return item ? { ...agent, factory: factoryItemView(item, planReposOf(db, item.id)) } : agent;
   });
 }
 

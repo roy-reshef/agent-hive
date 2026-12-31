@@ -22,7 +22,7 @@ import { AUTOMATION_STAGES, type AutomationStage } from '../../types/automation.
 import { hookSettings, shellQuote } from '../terminal/agent.js';
 import { ALWAYS_DENIED, agentPrompt, settingText, type AutomationValues } from './run-args.js';
 import { toolRules } from './settings.js';
-import { itemSlug } from './worktree.js';
+import { itemSlug, type WorkRepo } from './worktree.js';
 
 /** The name of each agent of an item, as the loop agent calls it (subagent_type). */
 export const LOOP_AGENTS: Record<AutomationStage, string> = {
@@ -78,21 +78,22 @@ export function loopSubagents(values: AutomationValues): Record<string, Record<s
  * The extra claude arguments of a loop agent.
  *
  * WHY no allowed tools in bypassPermissions: that mode does not read them.
- * WHY a Read rule for the work folder: the agents read your files there with
- * no prompt. It is not a working folder (--add-dir), so the file tools do not
- * write there (see loopSettings).
+ * WHY a Read rule for the work folder: the planner reads your repositories
+ * and files there with no prompt. It is not a working folder (--add-dir), so
+ * the file tools do not write there (see loopSettings): they write only in
+ * the item folder, with its worktrees.
  *
- * @param values  - The snapshot of the settings
- * @param readDir - The folder above the repository that you picked, or null
+ * @param values     - The snapshot of the settings
+ * @param workFolder - The work folder of the profile, or null
  * @returns The arguments, or the reason they are too long
  */
-export function loopAgentArgs(values: AutomationValues, readDir: string | null = null): string[] | { error: string } {
+export function loopAgentArgs(values: AutomationValues, workFolder: string | null = null): string[] | { error: string } {
   const mode = settingText(values, 'loop.permissionMode');
   const model = settingText(values, 'loop.model');
   const system = [settingText(values, 'directives').trim(), settingText(values, 'loop.prompt').trim()].filter(Boolean).join('\n\n');
   const allowed = mode === 'bypassPermissions'
     ? []
-    : [...toolRules(settingText(values, 'loop.allowedTools')), ...(readDir ? [`Read(/${readDir}/**)`] : [])];
+    : [...toolRules(settingText(values, 'loop.allowedTools')), ...(workFolder ? [`Read(/${workFolder}/**)`] : [])];
   const denied = [...toolRules(settingText(values, 'loop.disallowedTools')), ...ALWAYS_DENIED];
   const args = [
     '--permission-mode', mode,
@@ -113,7 +114,7 @@ export function loopAgentArgs(values: AutomationValues, readDir: string | null =
  *
  * WHY the write block (blockWritesOutsideWorkingDirectories): it holds in
  * every permission mode, bypassPermissions too, so the file tools change
- * only the worktree, not your checkout or your work files.
+ * only the item folder with its worktrees, not your checkouts or your work files.
  *
  * @param repoRoot          - The agenthive repo, which holds the hook scripts
  * @param gateUrl           - The gate route of the item in ingest
@@ -133,23 +134,36 @@ export interface ItemText {
   title: string;
   link: string;
   details: string;
-  /** The folder above the repository that you picked, or null */
-  readDir?: string | null;
+  /** The work folder of the profile */
+  workFolder: string;
+  /** The plan file of the item, a full path */
+  planFile: string;
+  /** The repositories of the work folder */
+  repos: readonly WorkRepo[];
 }
 
 /**
- * The first prompt of a loop agent: the work item.
+ * The first prompt of a loop agent: the work item, where it works, and the
+ * repositories that the planner can choose from.
  *
- * @param item - The id, title, link and details of the item
+ * @param item - The item, its work folder, plan file and the repositories there
  */
 export function itemPrompt(item: ItemText): string {
   const head = [
     `Id: ${item.key}`,
     `Title: ${item.title}`,
     ...(item.link ? [`Link: ${item.link}`] : []),
-    ...(item.readDir ? [`Work folder (to read): ${item.readDir}`] : []),
+    `Work folder (read only): ${item.workFolder}`,
+    `Plan file: ${item.planFile}`,
   ].join('\n');
-  return agentPrompt('', [{ heading: 'Work item', text: head }, { heading: 'Details', text: item.details }]);
+  const repos = item.repos.length > 0
+    ? item.repos.map((repo) => `- ${repo.path}${repo.remote ? ` (${repo.remote})` : ''}`).join('\n')
+    : 'None yet.';
+  return agentPrompt('', [
+    { heading: 'Work item', text: head },
+    { heading: 'Repositories in the work folder', text: repos },
+    { heading: 'Details', text: item.details },
+  ]);
 }
 
 /**

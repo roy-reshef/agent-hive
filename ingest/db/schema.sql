@@ -351,10 +351,14 @@ CREATE TABLE IF NOT EXISTS automation_settings (
 -- session files do not hold, so a rebuild of the index leaves the table in place.
 -- ============================================================================
 
--- id: in the branch, the worktree folder and the tmux session name.
+-- id: in the branch, the item folder and the tmux session name.
 -- item_key: the id you or the tracker gave, such as RES-190.
--- folder: the worktree. tmux_session: the loop agent's tmux session.
--- plan_approved_at: when you approved the plan (ISO UTC), or NULL.
+-- repo: the work folder of the profile when the item started.
+-- folder: the item folder (the plan file and a worktree for each repository).
+-- branch: the branch of the item in each of its repositories.
+-- tmux_session: the loop agent's tmux session.
+-- plan_approved_at: when you, or AgentHive for a plan that needs no
+-- approval, approved the plan (ISO UTC), or NULL.
 -- coder_runs: how many times the gate let the coder start.
 CREATE TABLE IF NOT EXISTS factory_items (
   id TEXT PRIMARY KEY,
@@ -373,6 +377,24 @@ CREATE TABLE IF NOT EXISTS factory_items (
 
 CREATE INDEX IF NOT EXISTS idx_factory_items_tmux ON factory_items(tmux_session);
 CREATE INDEX IF NOT EXISTS idx_factory_items_profile ON factory_items(profile);
+
+-- The repositories of the plan of a work item: the Repositories list of its
+-- plan file (automation/plan-repos.ts). User data, kept on a rebuild.
+-- path: the repository in the work folder, such as app or team/app; its
+-- worktree is the same path in the item folder.
+-- kind: existing (in the work folder), clone or new.
+-- url: the clone URL; '' for existing and new.
+-- worktree: the worktree, once AgentHive made it; else NULL.
+-- error: why AgentHive could not make it; else NULL.
+CREATE TABLE IF NOT EXISTS factory_item_repos (
+  item_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  url TEXT NOT NULL,
+  worktree TEXT,
+  error TEXT,
+  PRIMARY KEY (item_id, path)
+);
 
 -- ============================================================================
 -- WAL mode

@@ -27,17 +27,25 @@ import { isMuted, type MutedSessions } from '@/lib/hive/muted-sessions'
 import { profileColorStyle } from '@/lib/profiles/profile-color'
 import { terminalHref } from '@/lib/terminal/terminal-link'
 import { cn } from '@/lib/utils'
-import type { FactoryItemView } from '@/types/automation'
+import type { FactoryItemView, FactoryPlanState } from '@/types/automation'
 import type { LiveAgent } from '@/types/hive'
 
+/** Where the plan of a work item is, in words. */
+const PLAN_TEXT: Record<FactoryPlanState, string> = {
+  none: 'work item',
+  open: 'work item, plan not approved',
+  preparing: 'work item, making worktrees',
+  ready: 'work item, worktrees ready',
+  error: 'work item, a worktree failed',
+}
+
 /**
- * The work item of a loop agent and its plan approval, in words.
+ * The work item of a loop agent and where its plan is, in words.
  *
  * @param item - The work item
  */
 export function factoryText(item: Pick<FactoryItemView, 'plan'>): string {
-  if (item.plan === 'open') return 'work item, plan not approved'
-  return item.plan === 'approved' ? 'work item, plan approved' : 'work item'
+  return PLAN_TEXT[item.plan]
 }
 
 /**

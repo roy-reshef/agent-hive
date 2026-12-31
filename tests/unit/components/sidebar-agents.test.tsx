@@ -63,10 +63,10 @@ describe('SidebarAgents', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('marks the loop agent of a work item, with the item and its plan approval in words', () => {
+  it('marks the loop agent of a work item, with the item and where its plan is in words', () => {
     renderAgents([agent({
       sessionId: 'f', name: '## Work item', pane: { id: '%1', createdAt: null },
-      factory: { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open' },
+      factory: { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open', repos: [{ path: 'app', kind: 'existing', ready: false }] },
     })])
     const link = screen.getByRole('link')
     expect(link.textContent).toBe('AA')
@@ -75,9 +75,11 @@ describe('SidebarAgents', () => {
     expect(document.querySelector('.sidebar-agent-factory')).not.toBeNull()
   })
 
-  it('says the plan approval of a work item in words', () => {
-    expect(factoryText({ plan: 'off' })).toBe('work item')
-    expect(factoryText({ plan: 'approved' })).toBe('work item, plan approved')
+  it('says where the plan of a work item is in words', () => {
+    expect(factoryText({ plan: 'none' })).toBe('work item')
+    expect(factoryText({ plan: 'preparing' })).toBe('work item, making worktrees')
+    expect(factoryText({ plan: 'ready' })).toBe('work item, worktrees ready')
+    expect(factoryText({ plan: 'error' })).toBe('work item, a worktree failed')
   })
 
   it('shows one icon per pane, oldest first, linked to its terminal', () => {

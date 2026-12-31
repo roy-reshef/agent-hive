@@ -45,7 +45,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
-| `ingest/automation/`, `ingest/api/factory.ts`, `components/factory/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, the starter prompts, the loop agent of a work item with its subagents, the gate that its PreToolUse hook (`scripts/agenthive-gate.sh`) calls, the worktree of each item, and the headless runner and answer schema of the work agent. |
+| `ingest/automation/`, `ingest/api/factory.ts`, `components/factory/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, the starter prompts, the loop agent of a work item with its subagents, the gate that its PreToolUse hook (`scripts/agenthive-gate.sh`) calls, the repository list of a plan, the work folder with the clones and worktrees of each item, and the headless runner and answer schema of the work agent. |
 | `ingest/reminders/`, `lib/reminders/`, `components/reminders/` | Reminders: the scheduler that fires them and `notify-send` in ingest; the store, the Reminders tab and the alert in the browser. |
 | `types/trace.ts` | `TRACE_SOURCES`, the one list of provider ids. |
 | `scripts/` | The `agenthive` command, its tmux hook, pane and gate scripts, the installer, and their bash tests. The Makefile only calls them. |
@@ -73,8 +73,8 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 
 ### Database
 
-- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`), reminders (`reminders`), automation settings (`automation_settings`), work items (`factory_items`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
-- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, the reminders, the automation settings and the work items, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
+- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`), reminders (`reminders`), automation settings (`automation_settings`), work items with the repositories of their plans (`factory_items`, `factory_item_repos`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
+- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, the reminders, the automation settings and the work items with their repositories, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
 - Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
 
 ### Documentation

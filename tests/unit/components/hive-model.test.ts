@@ -39,7 +39,7 @@ describe('agentLabel', () => {
   it('names a bee by its session name, and by the folder only when the session has no name', () => {
     expect(agentLabel({ name: 'fix the parser', project: '/work/agent-hive' })).toBe('fix the parser')
     expect(agentLabel({ name: '  ', project: '/work/agent-hive' })).toBe('agent-hive')
-    const factory = { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open' } as const
+    const factory = { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open' as const, repos: [] }
     expect(agentLabel({ name: '## Work item', project: '/wt/RES-1-ab12', factory })).toBe('RES-1: Add a button')
   })
 })

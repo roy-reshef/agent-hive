@@ -20,7 +20,7 @@ import {
   type AutomationValue,
 } from '../../types/automation.js';
 import { STARTER_DIRECTIVES, STARTER_PROMPTS } from './starter-prompts.js';
-import { WORKTREE_PARENT } from './worktree.js';
+import { WORK_FOLDER } from './worktree.js';
 
 /** Longest prompt. */
 export const PROMPT_MAX_CHARS = 20_000;
@@ -35,6 +35,8 @@ export interface AutomationSettingDef extends Omit<AutomationSetting, 'value'> {
   integer?: boolean;
   /** A text: the reason it is not valid, or null */
   check?: (text: string) => string | null;
+  /** A text: empty is a valid value, and means "not set" */
+  optional?: boolean;
 }
 
 /**
@@ -183,9 +185,16 @@ function checkBranchPattern(text: string): string | null {
  * @param text - The folder
  */
 function checkFolder(text: string): string | null {
-  return ['/', '~/', `${WORKTREE_PARENT}/`].some((start) => text.startsWith(start))
-    ? null
-    : `Enter a full path, or a path that starts with ${WORKTREE_PARENT}/`;
+  return ['/', '~/'].some((start) => text.startsWith(start)) ? null : 'Enter a full path, or a path that starts with ~/';
+}
+
+/**
+ * The reason a worktree folder is not valid, or null.
+ *
+ * @param text - The folder
+ */
+function checkWorktreeFolder(text: string): string | null {
+  return text.startsWith(`${WORK_FOLDER}/`) || !checkFolder(text) ? null : `Enter a full path, or a path that starts with ~/ or ${WORK_FOLDER}/`;
 }
 
 /**
@@ -220,17 +229,22 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   },
   {
     key: 'approvals.afterPlan', group: 'Approvals', label: 'Approve the plan',
-    note: 'The coder waits until you approve the plan on the session page of the item.',
+    note: 'The coder waits until you approve the plan and its repositories on the session page of the item. Off: a plan whose repositories are all in the work folder goes on at once; a clone or a new repository still waits for you.',
     kind: 'switch', default: true,
   },
   {
-    key: 'git.branchPattern', group: 'Git', label: 'Branch name', note: '{item} becomes the id of the work item.',
+    key: 'git.workFolder', group: 'Git', label: 'Work folder',
+    note: 'The folder of your repositories for this profile. The planner reads the repositories in it, at most two levels down, and picks the ones that the work item changes. A repository that the plan needs and that is not here, AgentHive clones here after you approve the plan. Empty: work items cannot start.',
+    kind: 'text', default: '', check: checkFolder, optional: true,
+  },
+  {
+    key: 'git.branchPattern', group: 'Git', label: 'Branch name', note: '{item} becomes the id of the work item. Each repository of the item gets this branch.',
     kind: 'text', default: 'factory/{item}', check: checkBranchPattern,
   },
   {
     key: 'git.worktreeRoot', group: 'Git', label: 'Worktree folder',
-    note: `Each work item gets its own git worktree in a folder here. ${WORKTREE_PARENT} is the folder that holds the repository: there the item gets the same CLAUDE.md files of the folders above the repository as your own sessions.`,
-    kind: 'text', default: `${WORKTREE_PARENT}/.agenthive-worktrees`, check: checkFolder,
+    note: `Each work item gets a folder here, with its plan and a git worktree for each repository of the plan. ${WORK_FOLDER} is the work folder: there the item gets the same CLAUDE.md files of the folders above your repositories as your own sessions.`,
+    kind: 'text', default: `${WORK_FOLDER}/.agenthive-worktrees`, check: checkWorktreeFolder,
   },
   {
     key: 'work.intervalMinutes', group: 'Work agent', label: 'Interval', note: 'Time between two runs of the work agent.',
@@ -313,7 +327,7 @@ export function parseAutomationValue(def: AutomationSettingDef, raw: unknown): {
     case 'text': {
       if (typeof raw !== 'string') return { error: 'The value must be text' };
       const text = raw.trim();
-      if (!text) return { error: 'Enter a value' };
+      if (!text) return def.optional ? { value: '' } : { error: 'Enter a value' };
       if (text.length > TEXT_MAX_CHARS) return { error: `The value is longer than ${TEXT_MAX_CHARS} characters` };
       const reason = def.check?.(text) ?? null;
       return reason ? { error: reason } : { value: text };
@@ -339,9 +353,10 @@ export function automationValues(stored: ReadonlyMap<string, unknown>): Record<s
  * @param def - The setting
  */
 function viewOf(def: AutomationSettingDef): Omit<AutomationSetting, 'value'> {
-  const view: Omit<AutomationSetting, 'value'> & Partial<Pick<AutomationSettingDef, 'integer' | 'check'>> = { ...def };
+  const view: Omit<AutomationSetting, 'value'> & Partial<Pick<AutomationSettingDef, 'integer' | 'check' | 'optional'>> = { ...def };
   delete view.integer;
   delete view.check;
+  delete view.optional;
   return view;
 }
 

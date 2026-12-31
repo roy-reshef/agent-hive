@@ -29,6 +29,25 @@ export const LOOP_PERMISSION_MODES = ['dontAsk', 'acceptEdits', 'manual', 'auto'
 export const FACTORY_ITEM_ID_REGEX = /^[A-Za-z0-9_-]{1,80}$/
 
 /**
+ * Where the plan of a work item is: none (no plan yet), open (it waits for
+ * your approval), preparing (AgentHive makes its worktrees), ready (the coder
+ * can start) or error (a worktree could not be made).
+ */
+export type FactoryPlanState = 'none' | 'open' | 'preparing' | 'ready' | 'error'
+
+/** A repository of the plan of a work item. */
+export interface FactoryRepoView {
+  /** Its path in the work folder, such as app or team/app */
+  path: string
+  /** In the work folder, to clone, or new */
+  kind: 'existing' | 'clone' | 'new'
+  /** Its worktree is made */
+  ready: boolean
+  /** Why AgentHive could not make it */
+  error?: string
+}
+
+/**
  * A work item of the software factory, as the left bar and the session page
  * of its loop agent show it.
  */
@@ -38,32 +57,17 @@ export interface FactoryItemView {
   /** The id that you or the tracker gave, such as RES-190; else the item id */
   key: string
   title: string
-  /**
-   * The plan approval: off (the setting is off), open (the coder waits for
-   * you) or approved.
-   */
-  plan: 'off' | 'open' | 'approved'
+  plan: FactoryPlanState
+  /** The repositories of its plan, in order */
+  repos: FactoryRepoView[]
 }
 
 /**
- * GET .../factory/folder?path=: what a picked folder is for a work item. In
- * a repository: its top folder. Above repositories: the repositories, at
- * most two levels down. Plain: neither, so it can become a new repository.
+ * POST .../factory/items: start a work item in the work folder of the
+ * profile. The answer is NewAgentResponse.
  */
-export type FactoryFolder =
-  | { kind: 'repo'; repo: string }
-  | { kind: 'parent'; repos: string[] }
-  | { kind: 'plain' }
-
-/** POST .../factory/items: start a work item. The answer is NewAgentResponse. */
 export interface StartFactoryItemRequest {
   profile: string
-  /** The folder you picked */
-  folder: string
-  /** When the folder is above repositories: the one of them to work in */
-  repo?: string
-  /** When the folder is plain: make it a git repository first */
-  initRepo?: boolean
   title: string
   /** The id from the tracker, such as RES-190; optional */
   key?: string
@@ -76,12 +80,12 @@ export interface StartFactoryItemRequest {
   rows?: number
 }
 
-/** The answer of POST .../factory/items/:id/approve-plan. */
+/**
+ * The answer of POST .../factory/items/:id/approve-plan: AgentHive started to
+ * make the worktrees of the plan. It tells the loop agent when they are ready.
+ */
 export interface ApprovePlanResponse {
-  /** The loop agent got the message to go on */
-  told: boolean
-  /** Why it did not; the approval holds anyway */
-  error?: string
+  started: true
 }
 
 /** How the settings page shows a value and how ingest checks it. */

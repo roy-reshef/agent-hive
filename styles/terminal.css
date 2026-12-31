@@ -149,7 +149,7 @@
 }
 
 /* Factory bar (components/factory/factory-bar.tsx): the work item of a loop agent in the
-   session header, and its "Approve plan" button.
+   session header, the repositories of its plan, and its "Approve plan" button.
    WHY the accent on the button: it is the one action that lets the item go on. */
 .factory-bar {
   display: inline-flex;
@@ -181,6 +181,16 @@
 
 .factory-bar-state {
   color: var(--muted-foreground);
+}
+
+/* WHY one line with an ellipsis: a plan can list ten repositories; the title shows all. */
+.factory-bar-repos {
+  max-width: 360px;
+  overflow: hidden;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .factory-bar-error {

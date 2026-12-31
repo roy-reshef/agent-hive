@@ -113,11 +113,23 @@ describe('loopSettings', () => {
 });
 
 describe('itemPrompt', () => {
-  it('gives the id, title, link and details, and leaves out what is empty', () => {
-    expect(itemPrompt({ key: 'RES-1', title: 'Add a button', link: 'https://x/RES-1', details: 'On the home page.' }))
-      .toBe('## Work item\n\nId: RES-1\nTitle: Add a button\nLink: https://x/RES-1\n\n## Details\n\nOn the home page.');
-    expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '' })).toBe('## Work item\n\nId: a-1\nTitle: T');
-    expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '', readDir: '/w/work' })).toBe('## Work item\n\nId: a-1\nTitle: T\nWork folder (to read): /w/work');
+  const where = { workFolder: '/w/work', planFile: '/w/work/.agenthive-worktrees/RES-1/plan.md' };
+
+  it('gives the item, the work folder, the plan file, the repositories there and the details', () => {
+    const repos = [{ path: 'app', remote: 'git@github.com:org/app.git' }, { path: 'team/tools', remote: '' }];
+    expect(itemPrompt({ key: 'RES-1', title: 'Add a button', link: 'https://x/RES-1', details: 'On the home page.', ...where, repos })).toBe([
+      '## Work item\n\nId: RES-1\nTitle: Add a button\nLink: https://x/RES-1\nWork folder (read only): /w/work',
+      'Plan file: /w/work/.agenthive-worktrees/RES-1/plan.md',
+      '\n## Repositories in the work folder\n\n- app (git@github.com:org/app.git)\n- team/tools',
+      '\n## Details\n\nOn the home page.',
+    ].join('\n'));
+  });
+
+  it('leaves out an empty link and details, and says when the work folder has no repository', () => {
+    expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '', ...where, repos: [] })).toBe(
+      '## Work item\n\nId: a-1\nTitle: T\nWork folder (read only): /w/work\nPlan file: /w/work/.agenthive-worktrees/RES-1/plan.md'
+      + '\n\n## Repositories in the work folder\n\nNone yet.',
+    );
   });
 });
 
