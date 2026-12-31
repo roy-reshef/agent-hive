@@ -1,7 +1,7 @@
 /**
  * Tests for the BFF of agent control (lib/agent-tools/agent-control-proxy.ts):
  * continue a session, start a new claude, create a folder, start a work item
- * and approve its plan.
+ * and approve its plan, and delete a session.
  *
  * WHY: the browser may choose only the mode and the size. The folder and the
  * profile must come from ingest, which reads them from the session. Ingest's
@@ -33,7 +33,7 @@ vi.mock('@/lib/agent-tools/terminal-server', () => ({
   controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
 }))
 
-import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, startFactoryItem, startNewAgent } from './agent-control-proxy'
+import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, deleteSession, startFactoryItem, startNewAgent } from './agent-control-proxy'
 
 const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
 const post = (body: unknown) =>
@@ -85,6 +85,26 @@ describe('continueSession', () => {
   it('refuses a missing or unknown mode without asking ingest', async () => {
     expect((await continueSession(post({ mode: 'fork' }), 'claude-code', ID)).status).toBe(400)
     expect((await continueSession(post(null), 'claude-code', ID)).status).toBe(400)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('deleteSession', () => {
+  it('asks ingest to delete the session, and passes on the reason of a refusal', async () => {
+    state.answer = { status: 200, data: { deleted: true, sessions: 3 } }
+    const res = await deleteSession(post({ sessionId: 'other' }), 'claude-code', ID)
+    expect(await res.json()).toEqual({ deleted: true, sessions: 3 })
+    expect(state.calls).toEqual([{ path: `/api/v1/sessions/${ID}/delete`, method: 'POST', body: {} }])
+
+    state.answer = new IngestHttpError(409, 'A claude outside agenthive tmux may still write this session.')
+    const refused = await deleteSession(post({}), 'claude-code', ID)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'A claude outside agenthive tmux may still write this session.' })
+  })
+
+  it('refuses a request from outside the dashboard without asking ingest', async () => {
+    state.trusted = false
+    expect((await deleteSession(post({}), 'claude-code', ID)).status).toBe(403)
     expect(state.calls).toEqual([])
   })
 })

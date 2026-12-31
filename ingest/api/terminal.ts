@@ -22,6 +22,9 @@
  *                                               dialog (CreateDirResponse)
  *   POST /api/v1/sessions/:id/end               end the session's claude and its shell
  *                                               (EndSessionResponse; see terminal/end.ts)
+ *   POST /api/v1/sessions/:id/delete            end the session's claude in tmux, then delete the
+ *                                               session from its profile and from AgentHive
+ *                                               (DeleteSessionResponse; see terminal/delete.ts)
  *   POST /api/v1/sessions/:id/jobs/cancel       CancelJobRequest: ask the session's claude to
  *                                               stop one job (CancelJobResponse; see
  *                                               terminal/job-cancel.ts)
@@ -50,7 +53,7 @@
  */
 
 import { execFile } from 'child_process';
-import { mkdirSync, readdirSync } from 'fs';
+import { mkdirSync, readdirSync, rmSync } from 'fs';
 import os from 'os';
 import { promisify } from 'util';
 import { Hono, type Context } from 'hono';
@@ -71,6 +74,7 @@ import {
   type CloseShellResponse,
   type ContinueOptions,
   type CreateDirResponse,
+  type DeleteSessionResponse,
   type DirListing,
   type EndSessionResponse,
   type NewAgentResponse,
@@ -106,6 +110,12 @@ import { keepPinCopy, pinCopiesDir } from '../sync/pin-copies.js';
 import { getConfig } from '../config/index.js';
 import { logger } from '../logger.js';
 import { endAgentSession, type EndTarget } from '../terminal/end.js';
+import {
+  deleteRefusal as refusalOf,
+  deleteSession as deleteFromSystem,
+  type DeleteFacts,
+  type DeleteRefusal,
+} from '../terminal/delete.js';
 import { createDir, listDirs } from '../terminal/dirs.js';
 import { sendStopRequest, stopRequestText } from '../terminal/job-cancel.js';
 import { answerDialog } from '../terminal/dialog-answer.js';
@@ -169,6 +179,13 @@ export interface TerminalDeps {
   sessionKnown: (sessionId: string) => boolean;
   /** End the claude of a pane and the session's shell; forced when it was killed. */
   endSession: (target: EndTarget) => Promise<{ forced: boolean }>;
+  /**
+   * Why a session cannot be deleted now, or null (see terminal/delete.ts).
+   * checkLive: false when a claude of agenthive tmux runs it, or ran it before /clear.
+   */
+  deleteRefusal: (sessionId: string, checkLive: boolean) => DeleteRefusal | null;
+  /** Delete a session and its subagents from the profile and the DB (see terminal/delete.ts). */
+  deleteSession: (sessionId: string) => { sessions: number } | { error: string };
   /** The subfolders of a folder from the dialog, or an error text with its status (see listDirs). */
   listDirs: (folder: unknown) => DirListing | { error: string; status: 400 | 403 | 404 };
   /** Create one folder in a folder from the dialog, or an error text with its status (see createDir). */
@@ -259,6 +276,25 @@ export function defaultTerminalDeps(env: NodeJS.ProcessEnv = process.env): Termi
       socket,
       run: (file, args) => execFileAsync(file, args, { timeout: 3_000, env: tmuxEnv() }),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }),
+    deleteRefusal: (sessionId, checkLive) => {
+      const db = getDatabase();
+      const row = db.prepare(
+        `SELECT file_path AS filePath, relationship_type AS relationshipType, ${updatedAtExpr()} AS updatedAt FROM sessions WHERE id = ?`,
+      ).get(sessionId) as DeleteFacts['row'];
+      return refusalOf({
+        row,
+        configDir: row ? configDirOfSessionFile(row.filePath, listProfiles().map((p) => p.root)) : null,
+        checkLive,
+        exited: row && checkLive ? sessionExited(db, sessionId) : false,
+        liveSinceIso: liveThresholdIso(Date.now()),
+      });
+    },
+    deleteSession: (sessionId) => deleteFromSystem(sessionId, {
+      db: getDatabase(),
+      profileRoots: listProfiles().map((p) => p.root),
+      copiesDir: pinCopiesDir(getConfig().dbPath),
+      remove: (target) => rmSync(target, { recursive: true, force: true }),
     }),
     listDirs: (folder) => listDirs(folder, os.homedir(), {
       readdir: (dir) => readdirSync(dir, { withFileTypes: true }),
@@ -598,6 +634,33 @@ export function createTerminalRoutes(deps: TerminalDeps): Hono {
       shellSession: shellSessionName(sessionId),
     });
     return c.json({ ended: true, forced } satisfies EndSessionResponse);
+  });
+
+  // Delete a session from the whole system. A claude of agenthive tmux that
+  // runs it ends first, or else the session's shell closes; then its files in
+  // the profile and its rows go (see terminal/delete.ts).
+  routes.post('/api/v1/sessions/:id/delete', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const sessionId = c.req.param('id');
+    if (!isValidSessionId(sessionId)) return c.json({ error: 'Invalid session ID format' }, 400);
+    const panes = await deps.listPanes();
+    const pane = panes.get(sessionId);
+    const refusal = deps.deleteRefusal(sessionId, !pane && !movedSessionPane(panes, sessionId));
+    if (refusal) return c.json({ error: refusal.error }, refusal.status);
+    if (pane) {
+      await deps.endSession({ paneId: pane.paneId, tmuxSession: pane.tmuxSession, shellSession: shellSessionName(sessionId) });
+    } else {
+      await deps.closeShell(shellSessionName(sessionId));
+    }
+    try {
+      const result = deps.deleteSession(sessionId);
+      if ('error' in result) return c.json({ error: result.error }, 409);
+      return c.json({ deleted: true, sessions: result.sessions } satisfies DeleteSessionResponse);
+    } catch (err) {
+      logger.error(`[delete] Could not delete session ${sessionId}:`, err);
+      return c.json({ error: `Could not delete the session: ${err instanceof Error ? err.message : String(err)}` }, 500);
+    }
   });
 
   /**

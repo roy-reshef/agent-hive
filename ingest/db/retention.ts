@@ -80,21 +80,37 @@ export function deleteSessionsOutsideRetention(
     `).run(cutoffIso);
 
     const ids = 'SELECT id FROM retention_session_ids';
-    database.exec(`
-      DELETE FROM tool_result_events
-        WHERE tool_call_id IN (SELECT id FROM tool_calls WHERE session_id IN (${ids}));
-      DELETE FROM tool_calls WHERE session_id IN (${ids});
-      DELETE FROM messages WHERE session_id IN (${ids});
-      DELETE FROM subagent_links WHERE session_id IN (${ids});
-      DELETE FROM session_token_daily WHERE session_id IN (${ids});
-      DELETE FROM ingest_file_cursors WHERE session_id IN (${ids});
-      DELETE FROM session_notes WHERE session_id IN (${ids});
-    `);
-    const deleted = database.prepare(`DELETE FROM sessions WHERE id IN (${ids})`).run().changes;
+    const deleted = deleteSessionRows(database, ids);
     database.exec('DELETE FROM retention_session_ids');
     database.exec('DELETE FROM retention_keep_ids');
     return deleted;
   })();
+}
+
+/**
+ * Delete the sessions that a query names, with every row derived from them
+ * and their notes. The caller runs it in a transaction.
+ *
+ * WHY shared: retention and the Delete button of a session page
+ * (db/delete-session.ts) must remove the same rows, or the dashboard shows
+ * orphans.
+ *
+ * @param database - Open DB connection
+ * @param idsSql   - A SELECT that gives the session ids, such as one on a temp table
+ * @returns The number of deleted sessions
+ */
+export function deleteSessionRows(database: Database.Database, idsSql: string): number {
+  database.exec(`
+    DELETE FROM tool_result_events
+      WHERE tool_call_id IN (SELECT id FROM tool_calls WHERE session_id IN (${idsSql}));
+    DELETE FROM tool_calls WHERE session_id IN (${idsSql});
+    DELETE FROM messages WHERE session_id IN (${idsSql});
+    DELETE FROM subagent_links WHERE session_id IN (${idsSql});
+    DELETE FROM session_token_daily WHERE session_id IN (${idsSql});
+    DELETE FROM ingest_file_cursors WHERE session_id IN (${idsSql});
+    DELETE FROM session_notes WHERE session_id IN (${idsSql});
+  `);
+  return database.prepare(`DELETE FROM sessions WHERE id IN (${idsSql})`).run().changes;
 }
 
 export interface ReclaimOptions {

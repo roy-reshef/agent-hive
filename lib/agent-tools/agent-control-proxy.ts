@@ -1,7 +1,7 @@
 /**
  * BFF for agent control: can the dashboard start a claude, start one, ask
  * how a new one is, start, list and close plain shells, list and create
- * folders for its dialog, end a session, cancel a job of a session, answer the dialog of a
+ * folders for its dialog, end or delete a session, cancel a job of a session, answer the dialog of a
  * session, continue a session that has no claude in tmux, and start a work
  * item of the software factory and approve its plan.
  *
@@ -238,6 +238,21 @@ export async function endSession(request: NextRequest, tool: string, sessionId: 
     return jsonError(error, code)
   }
   return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/end`, 'POST', {})
+}
+
+/**
+ * POST: delete a session from the whole system (DeleteSessionResponse).
+ * Ingest ends its claude in agenthive tmux first, then deletes its files in
+ * the profile and its rows. Checks first that the session belongs to this tool.
+ *
+ * @param request   - The browser request
+ * @param tool      - Provider id from the URL
+ * @param sessionId - Session id from the URL
+ */
+export async function deleteSession(request: NextRequest, tool: string, sessionId: string): Promise<Response> {
+  const refused = refuse(request, tool) ?? await refuseSession(tool, sessionId)
+  if (refused) return refused
+  return passJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/delete`, 'POST', {})
 }
 
 /**

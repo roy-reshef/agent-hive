@@ -172,6 +172,13 @@ export interface EndSessionResponse {
   forced: boolean
 }
 
+/** The answer to POST /sessions/:id/delete. */
+export interface DeleteSessionResponse {
+  deleted: true
+  /** How many sessions went: the session and its subagents */
+  sessions: number
+}
+
 /** A job key (BackgroundJob.key): a tool call id, or "loop". */
 export const JOB_KEY_REGEX = /^[A-Za-z0-9_-]{1,128}$/
 

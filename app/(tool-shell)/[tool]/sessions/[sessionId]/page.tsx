@@ -16,6 +16,7 @@ import { SessionTerminal } from '@/components/terminal/session-terminal'
 import { TerminalToggle, useTerminalAvailability } from '@/components/terminal/terminal-toggle'
 import { ShellToggle } from '@/components/terminal/shell-toggle'
 import { EndSessionButton } from '@/components/terminal/end-session'
+import { DeleteSessionButton } from '@/components/terminal/delete-session'
 import { NotifySwitch } from '@/components/terminal/notify-switch'
 import { ContinueDialog } from '@/components/terminal/continue-session'
 import { projectLabel } from '@/components/hive/hive-model'
@@ -208,6 +209,15 @@ export default function SessionReplayPage({
             }}
           />
         </>)}
+        {/* Delete: whenever terminal control is on, also after claude ended. */}
+        {terminalFeature && terminalAvailability && (terminalAvailability.available || terminalAvailability.reason !== 'disabled') && (
+          <DeleteSessionButton
+            toolId={toolId}
+            sessionId={sessionId}
+            label={projectLabel(session?.project ?? '')}
+            onDeleted={() => router.push(href('/missions'))}
+          />
+        )}
       </>)}
       terminal={showTerminal
         ? <SessionTerminal toolId={toolId} sessionId={sessionId} selectionRef={selectionRef} />

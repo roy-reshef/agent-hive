@@ -113,6 +113,7 @@ The **Reminders** tab of the bottom panel lists your reminders: the due ones fir
 - **Shell**: a plain shell in the session's folder, next to the terminal or the replay.
 - **Notes**: a scratch pad for each session that saves as you type. Add selection copies the selected terminal text into it.
 - **End** stops a claude; **Close** stops a shell. Both ask first. They are also in the right-click menu of the left nav icons.
+- **Delete** on a session page removes the session for good, also after its claude ended. A running claude in agenthive tmux ends first. Its transcript, subagents and rewind history go from Claude Code, and its notes, pin and metrics from AgentHive. It asks first, and there is no undo: `claude --resume` cannot open it again. Your prompts stay in Claude Code's prompt history (`history.jsonl`). A session that a claude outside agenthive tmux may still write cannot be deleted.
 - **Jobs** tab: the background jobs, crons and `/loop` wake-ups of the live agents, with the last and next run and a Cancel button. Cancel types a stop request into the agent, so it costs one model turn.
 
 ### Software factory
@@ -326,7 +327,8 @@ AgentHive runs on your machine. There is no AgentHive server, account or analyti
 - It types into claude sessions and shells in agenthive tmux. Every claude that you start with `agenthive claude` is open to it.
 - It reads the session files, which hold your prompts, code and tool output, and copies their content into the database.
 - It changes one value in Claude Code's files: `cleanupPeriodDays`, when you save it in Settings.
-- It creates a folder where you ask for one with New folder in the New agent dialog. It does not rename or delete folders.
+- It creates a folder where you ask for one with New folder in the New agent dialog. It does not rename or delete folders, except the folders of a session that you delete.
+- When you click Delete on a session page and confirm, it deletes that session's files in its profile: the transcript, the session folder (subagents, tool results), `file-history/<id>` and `session-env/<id>`.
 - For a work item, it creates a folder in the work folder of the profile and starts a claude there with the permission mode and tools of Settings > Automation. After you approve the plan, it clones the repositories that the plan names into the work folder (or makes new ones), runs git fetch in each repository of the plan, creates a git branch and worktree of each, and copies the instruction files that git ignores into them. It does not push, and it does not delete worktrees, branches or clones.
 - It runs `notify-send` to show a reminder as a desktop notification when no dashboard tab is open.
 

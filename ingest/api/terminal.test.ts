@@ -76,6 +76,10 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
   const ensureShell = vi.fn<TerminalDeps['ensureShell']>(async () => {});
   const startAgent = vi.fn<TerminalDeps['startAgent']>(async () => {});
   const endSession = vi.fn<TerminalDeps['endSession']>(async () => ({ forced: false }));
+  const deleteRefusal = vi.fn<TerminalDeps['deleteRefusal']>((id) => (['sess-1', 'sess-2', 'old-1'].includes(id)
+    ? null
+    : { error: 'Unknown session', status: 404 }));
+  const deleteSession = vi.fn<TerminalDeps['deleteSession']>(() => ({ sessions: 2 }));
   const runningJobs = vi.fn<TerminalDeps['runningJobs']>((id) => (id === 'sess-1' ? RUNNING_JOBS : []));
   const sendStopRequest = vi.fn<TerminalDeps['sendStopRequest']>(async () => ({ sent: true as const }));
   const answerDialog = vi.fn<TerminalDeps['answerDialog']>(async () => ({ sent: true as const }));
@@ -104,6 +108,8 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
     agentRunning: async (name) => ['claude-w-1', 'claude-app-ab12', 'term-app-ab12'].includes(name),
     sessionKnown: (sessionId) => sessionId === 'sess-1',
     endSession,
+    deleteRefusal,
+    deleteSession,
     listDirs: (folder) => (folder === '~/dev'
       ? { dir: '/h/dev', parent: '/h', home: '/h', dirs: ['app', 'web'], truncated: false }
       : { error: `No such directory: ${String(folder)}`, status: 404 }),
@@ -113,7 +119,10 @@ function setup(overrides: Partial<TerminalDeps> = {}) {
     answerDialog,
     ...overrides,
   };
-  return { app: createTerminalRoutes(deps), pty, spawn, hub, ensureShell, startAgent, endSession, runningJobs, sendStopRequest, answerDialog, closeShell, createDir };
+  return {
+    app: createTerminalRoutes(deps),
+    pty, spawn, hub, ensureShell, startAgent, endSession, deleteRefusal, deleteSession, runningJobs, sendStopRequest, answerDialog, closeShell, createDir,
+  };
 }
 
 /**
@@ -492,6 +501,58 @@ describe('POST /api/v1/sessions/:id/end', () => {
   });
 });
 
+
+describe('POST /api/v1/sessions/:id/delete', () => {
+  const del = (id: string, headers: Record<string, string> = auth, deps: Partial<TerminalDeps> = {}) => {
+    const routes = setup(deps);
+    return { routes, res: routes.app.request(`/api/v1/sessions/${id}/delete`, { method: 'POST', headers }) };
+  };
+
+  it('ends the claude of a session in tmux first, then deletes the session', async () => {
+    const { routes, res } = del('sess-1');
+    expect(await (await res).json()).toEqual({ deleted: true, sessions: 2 });
+    expect(routes.deleteRefusal).toHaveBeenCalledWith('sess-1', false);
+    expect(routes.endSession).toHaveBeenCalledWith({ paneId: '%1', tmuxSession: 'claude-w-1', shellSession: 'shell-sess-1' });
+    expect(routes.endSession.mock.invocationCallOrder[0]).toBeLessThan(routes.deleteSession.mock.invocationCallOrder[0]);
+  });
+
+  it('checks for a claude outside tmux only when no claude of agenthive tmux runs it or ran it, and closes its shell', async () => {
+    const notInTmux = del('sess-2');
+    expect((await notInTmux.res).status).toBe(200);
+    expect(notInTmux.routes.deleteRefusal).toHaveBeenCalledWith('sess-2', true);
+    expect(notInTmux.routes.endSession).not.toHaveBeenCalled();
+    expect(notInTmux.routes.closeShell).toHaveBeenCalledWith('shell-sess-2');
+    const moved = del('old-1', auth, { listPanes: movedPanes });
+    expect((await moved.res).status).toBe(200);
+    expect(moved.routes.deleteRefusal).toHaveBeenCalledWith('old-1', false);
+  });
+
+  it('passes on a refusal and ends or deletes nothing', async () => {
+    const refusal = { error: 'A claude outside agenthive tmux may still write this session.', status: 409 as const };
+    const { routes, res } = del('sess-1', auth, { deleteRefusal: () => refusal });
+    const answer = await res;
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toEqual({ error: refusal.error });
+    expect(routes.endSession).not.toHaveBeenCalled();
+    expect(routes.deleteSession).not.toHaveBeenCalled();
+    expect((await del('sess-9').res).status).toBe(404);
+  });
+
+  it('says why the files could not be deleted', async () => {
+    const { res } = del('sess-2', auth, { deleteSession: () => { throw new Error('EACCES: permission denied'); } });
+    const answer = await res;
+    expect(answer.status).toBe(500);
+    expect((await answer.json()).error).toBe('Could not delete the session: EACCES: permission denied');
+  });
+
+  it('refuses no token, control off and a bad id', async () => {
+    expect((await del('sess-1', {}).res).status).toBe(401);
+    expect((await del('sess-1', auth, { token: null }).res).status).toBe(403);
+    const bad = del('a%20b');
+    expect((await bad.res).status).toBe(400);
+    expect(bad.routes.deleteSession).not.toHaveBeenCalled();
+  });
+});
 
 describe('POST /api/v1/sessions/:id/jobs/cancel', () => {
   const cancel = (id: string, body: unknown, headers: Record<string, string> = auth, deps: Partial<TerminalDeps> = {}) => {
