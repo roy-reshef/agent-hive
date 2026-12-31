@@ -38,6 +38,7 @@ import {
   MessageCenterToggle,
   messageLineHref,
   reasonText,
+  rulesText,
 } from '@/components/shell/message-center'
 import { useHiveFeed } from '@/components/hive/hive-feed'
 import { createHiveModel, type HiveEvent } from '@/components/hive/hive-model'
@@ -94,6 +95,20 @@ describe('reasonText', () => {
     expect(reasonText({}, 'permission')).toBe('approve a tool')
     expect(reasonText({}, 'question')).toBe('asks you a question')
     expect(reasonText({}, 'turn_done')).toBe('turn done')
+  })
+})
+
+describe('rulesText', () => {
+  const factory = (count: number) => ({
+    id: 'a-1', key: 'A', title: 'T', plan: 'ready' as const, repos: [], loops: { planCritic: 0, codeCritic: 0, checkFails: 0 },
+    rules: Array.from({ length: count }, (_, i) => ({ id: i, agent: 'coder', rule: 'R.' })),
+  })
+
+  it('says how many proposed rules wait on the session page, and nothing when none does', () => {
+    expect(rulesText({})).toBeNull()
+    expect(rulesText({ factory: factory(0) })).toBeNull()
+    expect(rulesText({ factory: factory(1) })).toBe('1 proposed rule waits for you on the session page.')
+    expect(rulesText({ factory: factory(3) })).toBe('3 proposed rules wait for you on the session page.')
   })
 })
 

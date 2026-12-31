@@ -396,6 +396,46 @@ CREATE TABLE IF NOT EXISTS factory_item_repos (
   PRIMARY KEY (item_id, path)
 );
 
+-- The checks of the plan of a work item: the Checks list of its plan file.
+-- AgentHive runs each command in the worktree of its repository before the
+-- code critic starts (automation/checks.ts). User data, kept on a rebuild.
+CREATE TABLE IF NOT EXISTS factory_item_checks (
+  item_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  command TEXT NOT NULL,
+  PRIMARY KEY (item_id, path)
+);
+
+-- The loops of a work item, as its gate counts them (automation/gate.ts).
+-- User data, kept on a rebuild. A row is made on the first count.
+-- plan_critic_runs, code_critic_runs: how many times each critic started.
+-- check_fails: how many times in a row the checks failed.
+-- coder_unchecked: 1 after the coder starts, 0 after the checks ran.
+CREATE TABLE IF NOT EXISTS factory_item_loops (
+  item_id TEXT PRIMARY KEY,
+  plan_critic_runs INTEGER NOT NULL DEFAULT 0,
+  code_critic_runs INTEGER NOT NULL DEFAULT 0,
+  check_fails INTEGER NOT NULL DEFAULT 0,
+  coder_unchecked INTEGER NOT NULL DEFAULT 0
+);
+
+-- The rules that the lessons of a work item propose (automation/lessons.ts).
+-- User data, kept on a rebuild.
+-- agent: sanitizer, planner, coder, critic or loop.
+-- status: open (it waits for you), approved (it is in the Learned rules
+-- setting of its agent) or rejected.
+CREATE TABLE IF NOT EXISTS factory_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  rule TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_factory_rules_item ON factory_rules(item_id);
+
 -- ============================================================================
 -- WAL mode
 -- ============================================================================

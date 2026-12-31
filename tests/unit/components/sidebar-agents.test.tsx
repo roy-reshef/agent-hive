@@ -66,7 +66,9 @@ describe('SidebarAgents', () => {
   it('marks the loop agent of a work item, with the item and where its plan is in words', () => {
     renderAgents([agent({
       sessionId: 'f', name: '## Work item', pane: { id: '%1', createdAt: null },
-      factory: { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open', repos: [{ path: 'app', kind: 'existing', ready: false }] },
+      factory: { id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'open', repos: [{ path: 'app', kind: 'existing', ready: false }],
+        rules: [], loops: { planCritic: 0, codeCritic: 0, checkFails: 0 },
+      },
     })])
     const link = screen.getByRole('link')
     expect(link.textContent).toBe('AA')

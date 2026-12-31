@@ -3,11 +3,13 @@
  *
  * WHY: AgentHive clones and makes worktrees from this list, so a line it
  * cannot read, a path out of the work folder or a strange URL must be
- * refused with a reason, and a clone or a new repository must wait for you.
+ * refused with a reason. AgentHive runs the check commands, so a check must
+ * name a repository of the plan. A clone, a new repository, a check or an open
+ * question must wait for you.
  */
 
 import { describe, expect, it } from 'vitest';
-import { checkPlanRepos, needsApproval, parsePlanRepos, planRepos, PLAN_REPOS_FORMAT } from './plan-repos.js';
+import { checkPlanRepos, needsApproval, parsePlanChecks, parsePlanRepos, readPlan, PLAN_CHECKS_FORMAT, PLAN_REPOS_FORMAT } from './plan-repos.js';
 
 const plan = (list: string) => `# Plan\n\n1. Do it.\n\n## Repositories\n${list}\n\n## Notes\nnone\n`;
 
@@ -44,19 +46,48 @@ describe('checkPlanRepos', () => {
   });
 });
 
-describe('planRepos', () => {
-  it('gives the repositories, or the reason with the format of the list', () => {
-    expect(planRepos(plan('- app'), ['app'])).toEqual([{ path: 'app', kind: 'existing', url: '' }]);
-    const refused = planRepos(plan('- web'), ['app']);
-    expect(refused).toHaveProperty('error', expect.stringContaining(PLAN_REPOS_FORMAT));
+describe('parsePlanChecks', () => {
+  it('reads one command for each repository, and none when the section is missing', () => {
+    expect(parsePlanChecks('## Repositories\n- app\n## Checks\n- app: `make check`\n- team/api: pnpm test -- --run\n', ['app', 'team/api']))
+      .toEqual([{ path: 'app', command: 'make check' }, { path: 'team/api', command: 'pnpm test -- --run' }]);
+    expect(parsePlanChecks('## Repositories\n- app', ['app'])).toEqual([]);
+  });
+
+  it('refuses a repository out of the plan, twice the same one, a line it cannot read, and a long command', () => {
+    expect(parsePlanChecks('## Checks\n- web: make', ['app'])).toHaveProperty('error', expect.stringContaining('not in the Repositories list'));
+    expect(parsePlanChecks('## Checks\n- app: a\n- app: b', ['app'])).toHaveProperty('error', expect.stringContaining('twice'));
+    expect(parsePlanChecks('## Checks\nrun make', ['app'])).toHaveProperty('error', expect.stringContaining('cannot read'));
+    expect(parsePlanChecks(`## Checks\n- app: ${'x'.repeat(301)}`, ['app'])).toHaveProperty('error');
+  });
+});
+
+describe('readPlan', () => {
+  it('gives the repositories, the checks and the number of open questions', () => {
+    const text = plan('- app') + '## Open questions\n1. Which color? Recommendation: blue\n2. Which size?\n\n## Checks\n- app: make check\n';
+    expect(readPlan(text, ['app'])).toEqual({
+      repos: [{ path: 'app', kind: 'existing', url: '' }], checks: [{ path: 'app', command: 'make check' }], questions: 2,
+    });
+  });
+
+  it('gives the reason with the format of both lists', () => {
+    for (const refused of [readPlan(plan('- web'), ['app']), readPlan(plan('- app') + '## Checks\n- web: x', ['app'])]) {
+      expect(refused).toHaveProperty('error', expect.stringContaining(PLAN_REPOS_FORMAT));
+      expect(refused).toHaveProperty('error', expect.stringContaining(PLAN_CHECKS_FORMAT));
+    }
   });
 });
 
 describe('needsApproval', () => {
-  it('waits for you when the setting is on, or for any clone or new repository', () => {
-    expect(needsApproval(false, [{ kind: 'existing' }])).toBe(false);
-    expect(needsApproval(true, [{ kind: 'existing' }])).toBe(true);
-    expect(needsApproval(false, [{ kind: 'existing' }, { kind: 'clone' }])).toBe(true);
-    expect(needsApproval(false, [{ kind: 'new' }])).toBe(true);
+  const parts = (kinds: string[], checks = 0, questions = 0) => ({
+    repos: kinds.map((kind) => ({ kind: kind as 'existing' })), checks: Array.from({ length: checks }), questions,
+  });
+
+  it('waits for you when the setting is on, or for a clone, a new repository, a check or an open question', () => {
+    expect(needsApproval(false, parts(['existing']))).toBe(false);
+    expect(needsApproval(true, parts(['existing']))).toBe(true);
+    expect(needsApproval(false, parts(['existing', 'clone']))).toBe(true);
+    expect(needsApproval(false, parts(['new']))).toBe(true);
+    expect(needsApproval(false, parts(['existing'], 1))).toBe(true);
+    expect(needsApproval(false, parts(['existing'], 0, 1))).toBe(true);
   });
 });

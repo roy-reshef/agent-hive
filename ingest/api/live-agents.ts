@@ -43,7 +43,7 @@ import type { BackgroundWork, LiveSignals } from '../providers/types.js';
 import { lastSentences, shortLine } from '../text.js';
 import { isTraceSource, type TraceSource } from '../../types/trace.js';
 import type { LiveAgent, LiveAgentsResponse, LiveWorker } from '../../types/hive.js';
-import { factoryItemsOfTmux, factoryItemView, planReposOf } from '../db/factory-items.js';
+import { factoryItemsOfTmux, factoryItemView, itemLoopsOf, openItemRules, planChecksOf, planReposOf } from '../db/factory-items.js';
 
 export const liveAgentsRoutes = new Hono();
 
@@ -362,7 +362,9 @@ export function withFactoryItems(db: Database.Database, agents: LiveAgent[], pan
   if (items.size === 0) return agents;
   return agents.map((agent) => {
     const item = items.get(panes.get(agent.sessionId)?.tmuxSession ?? '');
-    return item ? { ...agent, factory: factoryItemView(item, planReposOf(db, item.id)) } : agent;
+    return item
+      ? { ...agent, factory: factoryItemView(item, planReposOf(db, item.id), planChecksOf(db, item.id), openItemRules(db, item.id), itemLoopsOf(db, item.id)) }
+      : agent;
   });
 }
 

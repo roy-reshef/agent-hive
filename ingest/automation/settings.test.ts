@@ -28,18 +28,28 @@ describe('AUTOMATION_SETTINGS', () => {
     }
   });
 
-  it('has the model, tools, turn limit and prompt of every agent of an item, and no mode or rules of its own', () => {
-    for (const stage of ['sanitize', 'plan', 'code', 'review']) {
-      for (const field of ['model', 'tools', 'maxTurns', 'prompt']) {
+  it('has the model, tools, turn limit, prompt and learned rules of every agent of an item, and no mode or tool rules of its own', () => {
+    for (const stage of ['sanitize', 'plan', 'code', 'critic']) {
+      for (const field of ['model', 'tools', 'maxTurns', 'prompt', 'learnedRules']) {
         expect(automationSettingDef(`${stage}.${field}`), `${stage}.${field}`).toBeDefined();
       }
       for (const field of ['permissionMode', 'allowedTools', 'disallowedTools', 'costCap', 'maxBudgetUsd']) {
         expect(automationSettingDef(`${stage}.${field}`), `${stage}.${field}`).toBeUndefined();
       }
     }
-    for (const field of ['model', 'permissionMode', 'allowedTools', 'disallowedTools', 'prompt']) {
+    for (const field of ['model', 'permissionMode', 'allowedTools', 'disallowedTools', 'prompt', 'learnedRules']) {
       expect(automationSettingDef(`loop.${field}`), field).toBeDefined();
     }
+    for (const key of ['critic.planCriteria', 'critic.codeCriteria']) expect(def(key).default, key).not.toBe('');
+  });
+
+  it('has a limit for each loop of an item, and no plan critic at 0', () => {
+    expect(def('limits.planCriticRounds')).toMatchObject({ default: 2, min: 0 });
+    expect(def('limits.checkFixTries')).toMatchObject({ default: 3, min: 1 });
+    expect(def('limits.codeCriticRounds')).toMatchObject({ default: 3, min: 1 });
+    expect(def('limits.learnedRules')).toMatchObject({ default: 20 });
+    expect(def('checks.timeoutMinutes')).toMatchObject({ default: 10, max: 30 });
+    expect(automationSettingDef('limits.reviewRounds')).toBeUndefined();
   });
 
   it('starts with automation off, an empty work prompt, the plan approval on and the coder with every tool', () => {
@@ -50,16 +60,17 @@ describe('AUTOMATION_SETTINGS', () => {
     expect(toolRules(String(def('plan.tools').default))).not.toContain('Bash');
   });
 
-  it('shows the settings of the whole factory first, then each agent in run order with its prompt last', () => {
+  it('shows the settings of the whole factory first, then each agent in run order with its prompt and its learned rules last', () => {
     const firstAgent = AUTOMATION_SETTINGS.findIndex((each) => each.agent);
     expect(AUTOMATION_SETTINGS.slice(firstAgent).every((each) => each.agent)).toBe(true);
     const agents = AUTOMATION_SETTINGS.slice(firstAgent);
-    expect([...new Set(agents.map((each) => each.group))]).toEqual(['Work agent', 'Loop agent', 'Directives', 'Sanitizer', 'Planner', 'Coder', 'Reviewer']);
+    expect([...new Set(agents.map((each) => each.group))]).toEqual(['Work agent', 'Loop agent', 'Directives', 'Sanitizer', 'Planner', 'Coder', 'Critic']);
     const keysOf = (group: string) => agents.filter((each) => each.group === group).map((each) => each.key);
     expect(keysOf('Work agent')).toEqual(['work.intervalMinutes', 'work.prompt']);
-    for (const stage of ['loop', 'sanitize', 'plan', 'code', 'review']) {
+    for (const stage of ['loop', 'sanitize', 'plan', 'code', 'critic']) {
       const group = automationSettingDef(`${stage}.prompt`)!.group;
-      expect(keysOf(group).at(-1), stage).toBe(`${stage}.prompt`);
+      expect(keysOf(group).at(-1), stage).toBe(`${stage}.learnedRules`);
+      expect(keysOf(group).indexOf(`${stage}.prompt`), stage).toBe(stage === 'critic' ? keysOf(group).length - 4 : keysOf(group).length - 2);
       expect(keysOf(group).every((key) => key.startsWith(`${stage}.`)), stage).toBe(true);
     }
   });
@@ -151,10 +162,10 @@ describe('automationValues', () => {
 
 describe('automationSettingViews', () => {
   it('shows a stored value, and the default for a setting with no value or a value that is no longer valid', () => {
-    const views = automationSettingViews(new Map<string, unknown>([['limits.pipelines', 4], ['limits.reviewRounds', 99]]));
+    const views = automationSettingViews(new Map<string, unknown>([['limits.pipelines', 4], ['limits.codeCriticRounds', 99]]));
     const value = (key: string) => views.find((view) => view.key === key)?.value;
     expect(value('limits.pipelines')).toBe(4);
-    expect(value('limits.reviewRounds')).toBe(2);
+    expect(value('limits.codeCriticRounds')).toBe(3);
     expect(value('enabled')).toBe(false);
     expect(views).toHaveLength(AUTOMATION_SETTINGS.length);
     expect(views[0]).not.toHaveProperty('check');

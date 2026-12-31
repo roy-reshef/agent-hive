@@ -9,8 +9,11 @@
  * profile are its own.
  */
 
-/** The agents of the loop agent of a work item, in the order they work. */
-export const AUTOMATION_STAGES = ['sanitize', 'plan', 'code', 'review'] as const
+/**
+ * The agents of the loop agent of a work item, in the order they work. The
+ * critic runs twice: as plan-critic on the plan, as code-critic on the commits.
+ */
+export const AUTOMATION_STAGES = ['sanitize', 'plan', 'code', 'critic'] as const
 export type AutomationStage = (typeof AUTOMATION_STAGES)[number]
 
 /**
@@ -45,6 +48,16 @@ export interface FactoryRepoView {
   ready: boolean
   /** Why AgentHive could not make it */
   error?: string
+  /** The command that AgentHive runs in its worktree after the coder, from the Checks list of the plan */
+  check?: string
+}
+
+/** A rule that a lesson of a work item proposes for one of its agents; it waits for you. */
+export interface FactoryRuleView {
+  id: number
+  /** The agent it is for: sanitizer, planner, coder or critic */
+  agent: string
+  rule: string
 }
 
 /**
@@ -60,6 +73,10 @@ export interface FactoryItemView {
   plan: FactoryPlanState
   /** The repositories of its plan, in order */
   repos: FactoryRepoView[]
+  /** The rules that its lessons propose and that wait for you */
+  rules: FactoryRuleView[]
+  /** The rounds of its loops: plan critic, code critic, and the checks that failed in a row */
+  loops: { planCritic: number; codeCritic: number; checkFails: number }
 }
 
 /**
@@ -86,6 +103,16 @@ export interface StartFactoryItemRequest {
  */
 export interface ApprovePlanResponse {
   started: true
+}
+
+/** The body of POST .../factory/items/:id/rules/:ruleId: approve or reject a proposed rule. */
+export interface DecideRuleRequest {
+  decision: 'approve' | 'reject'
+}
+
+/** The answer of POST .../factory/items/:id/rules/:ruleId. */
+export interface DecideRuleResponse {
+  decided: 'approved' | 'rejected'
 }
 
 /** How the settings page shows a value and how ingest checks it. */

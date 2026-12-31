@@ -1,7 +1,7 @@
 /**
  * Tests for the BFF of agent control (lib/agent-tools/agent-control-proxy.ts):
- * continue a session, start a new claude, create a folder, start a work item
- * and approve its plan, and delete a session.
+ * continue a session, start a new claude, create a folder, start a work item,
+ * approve its plan and decide on the rules of its lessons, and delete a session.
  *
  * WHY: the browser may choose only the mode and the size. The folder and the
  * profile must come from ingest, which reads them from the session. Ingest's
@@ -33,7 +33,9 @@ vi.mock('@/lib/agent-tools/terminal-server', () => ({
   controlHeaders: () => ({ 'x-agenthive-token': 'token' }),
 }))
 
-import { approveFactoryPlan, continueOptions, continueSession, createAgentDir, deleteSession, startFactoryItem, startNewAgent } from './agent-control-proxy'
+import {
+  approveFactoryPlan, continueOptions, continueSession, createAgentDir, decideFactoryRule, deleteSession, startFactoryItem, startNewAgent,
+} from './agent-control-proxy'
 
 const ID = '11a32a84-08c7-4a66-8789-da26afe3fd2e'
 const post = (body: unknown) =>
@@ -167,6 +169,23 @@ describe('approveFactoryPlan', () => {
     expect(state.calls).toEqual([{ path: '/api/v1/factory/items/RES-1-ab12/approve-plan', method: 'POST', body: {} }])
     state.calls = []
     expect((await approveFactoryPlan(post({}), 'claude-code', '../x')).status).toBe(400)
+    expect(state.calls).toEqual([])
+  })
+})
+
+describe('decideFactoryRule', () => {
+  it('passes only the decision on, for an item id and a rule number', async () => {
+    state.answer = { status: 200, data: { decided: 'approved' } }
+    const res = await decideFactoryRule(post({ decision: 'approve', extra: 1 }), 'claude-code', 'RES-1-ab12', '7')
+    expect(await res.json()).toEqual({ decided: 'approved' })
+    expect(state.calls).toEqual([{ path: '/api/v1/factory/items/RES-1-ab12/rules/7', method: 'POST', body: { decision: 'approve' } }])
+  })
+
+  it('refuses a bad id, rule or decision without asking ingest', async () => {
+    state.calls = []
+    for (const [id, rule, body] of [['../x', '7', { decision: 'approve' }], ['RES-1', 'x', { decision: 'approve' }], ['RES-1', '7', { decision: 'yes' }]] as const) {
+      expect((await decideFactoryRule(post(body), 'claude-code', id, rule)).status).toBe(400)
+    }
     expect(state.calls).toEqual([])
   })
 })

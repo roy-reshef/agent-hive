@@ -4,7 +4,9 @@
  * WHY: these arguments decide what the agents of a work item may do. The mode
  * and the rules must hold for the whole item, git push must always be denied,
  * each agent must get its own prompt with the directives, its tools and its
- * turn limit, and the gate hook must see every call that it checks.
+ * turn limit. The critic must run as two agents with their own criteria, the
+ * learned rules must come below each prompt, and the gate hook must see every
+ * call that it checks, with a time limit longer than a check.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,6 +15,8 @@ import { ALWAYS_DENIED } from './run-args.js';
 import { automationValues } from './settings.js';
 import {
   ARG_MAX_CHARS,
+  GATE_CURL_SECONDS,
+  GATE_HOOK_SECONDS,
   GATE_MATCHER,
   LOOP_AGENTS,
   itemPrompt,
@@ -42,7 +46,7 @@ function argsOf(values: Record<string, string | number | boolean>): string[] {
 }
 
 describe('loopSubagents', () => {
-  it('defines the four agents, each with its prompt and the directives, its tools and its turn limit', () => {
+  it('defines the five agents, each with its prompt and the directives, its tools and its turn limit', () => {
     const agents = loopSubagents({ ...defaults, directives: 'Be brief.', 'plan.prompt': 'Plan it.', 'plan.model': 'haiku' });
     expect(Object.keys(agents)).toEqual(Object.values(LOOP_AGENTS));
     expect(agents.planner).toEqual({
@@ -59,14 +63,26 @@ describe('loopSubagents', () => {
     expect(coder).not.toHaveProperty('tools');
     expect(coder).not.toHaveProperty('model');
   });
+
+  it('runs the critic as plan-critic and code-critic, each with its own criteria below the prompt', () => {
+    const agents = loopSubagents({ ...defaults, directives: '', 'critic.prompt': 'Judge it.', 'critic.planCriteria': '- P', 'critic.codeCriteria': '- C' });
+    expect(agents['plan-critic'].prompt).toBe('Judge it.\n\n## What to check\n\n- P');
+    expect(agents['code-critic'].prompt).toBe('Judge it.\n\n## What to check\n\n- C');
+    expect(agents['code-critic'].tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+  });
+
+  it('adds the learned rules of an agent below its prompt, before the directives', () => {
+    const agents = loopSubagents({ ...defaults, directives: 'D', 'code.prompt': 'Code it.', 'code.learnedRules': 'Rule one. (from A, 2026-12-30)\n\nRule two.' });
+    expect(agents.coder.prompt).toBe('Code it.\n\n## Learned rules\n\n- Rule one. (from A, 2026-12-30)\n- Rule two.\n\nD');
+  });
 });
 
 describe('loopAgentArgs', () => {
   it('passes the mode, the system prompt, the agents and the rules of the item', () => {
-    const args = argsOf({ ...defaults, directives: 'D', 'loop.prompt': 'L' });
+    const args = argsOf({ ...defaults, directives: 'D', 'loop.prompt': 'L', 'loop.learnedRules': 'Ask first.' });
     expect(after(args, '--permission-mode')).toEqual(['acceptEdits']);
-    expect(after(args, '--append-system-prompt')).toEqual(['D\n\nL']);
-    expect(Object.keys(JSON.parse(after(args, '--agents')[0]))).toEqual(['sanitizer', 'planner', 'coder', 'reviewer']);
+    expect(after(args, '--append-system-prompt')).toEqual(['D\n\nL\n\n## Learned rules\n\n- Ask first.']);
+    expect(Object.keys(JSON.parse(after(args, '--agents')[0]))).toEqual(['sanitizer', 'planner', 'plan-critic', 'coder', 'code-critic']);
     expect(after(args, '--allowedTools')).toContain('Bash(git commit:*)');
     expect(after(args, '--disallowedTools')).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', ...ALWAYS_DENIED]));
     expect(args).not.toContain('--model');
@@ -102,9 +118,18 @@ describe('loopSettings', () => {
     expect(settings.hooks.SessionStart).toEqual(JSON.parse(hookSettings('/repo')).hooks.SessionStart);
     expect(settings.hooks.PreToolUse).toEqual([{
       matcher: GATE_MATCHER,
-      hooks: [{ type: 'command', command: "bash /repo/scripts/agenthive-gate.sh 'http://127.0.0.1:8078/api/v1/factory/items/a-1/gate'", timeout: 30 }],
+      hooks: [{
+        type: 'command',
+        command: `bash /repo/scripts/agenthive-gate.sh 'http://127.0.0.1:8078/api/v1/factory/items/a-1/gate' ${GATE_CURL_SECONDS}`,
+        timeout: GATE_HOOK_SECONDS,
+      }],
     }]);
-    for (const tool of ['Agent', 'Bash', 'Edit', 'Write', 'NotebookEdit']) expect(new RegExp(`^(${GATE_MATCHER})$`).test(tool), tool).toBe(true);
+    for (const tool of ['Agent', 'SendMessage', 'Bash', 'Edit', 'Write', 'NotebookEdit']) expect(new RegExp(`^(${GATE_MATCHER})$`).test(tool), tool).toBe(true);
+  });
+
+  it('gives curl less time than the hook, and both more than the longest check', () => {
+    expect(GATE_CURL_SECONDS).toBeGreaterThan(30 * 60);
+    expect(GATE_HOOK_SECONDS).toBeGreaterThan(GATE_CURL_SECONDS);
   });
 
   it('blocks writes outside the worktree when the setting is on', () => {
@@ -113,13 +138,16 @@ describe('loopSettings', () => {
 });
 
 describe('itemPrompt', () => {
-  const where = { workFolder: '/w/work', planFile: '/w/work/.agenthive-worktrees/RES-1/plan.md' };
+  const where = {
+    workFolder: '/w/work', planFile: '/w/work/.agenthive-worktrees/RES-1/plan.md', lessonsFile: '/w/work/.agenthive-worktrees/RES-1/lessons.md',
+  };
 
   it('gives the item, the work folder, the plan file, the repositories there and the details', () => {
     const repos = [{ path: 'app', remote: 'git@github.com:org/app.git' }, { path: 'team/tools', remote: '' }];
     expect(itemPrompt({ key: 'RES-1', title: 'Add a button', link: 'https://x/RES-1', details: 'On the home page.', ...where, repos })).toBe([
       '## Work item\n\nId: RES-1\nTitle: Add a button\nLink: https://x/RES-1\nWork folder (read only): /w/work',
       'Plan file: /w/work/.agenthive-worktrees/RES-1/plan.md',
+      'Lessons file: /w/work/.agenthive-worktrees/RES-1/lessons.md',
       '\n## Repositories in the work folder\n\n- app (git@github.com:org/app.git)\n- team/tools',
       '\n## Details\n\nOn the home page.',
     ].join('\n'));
@@ -128,6 +156,7 @@ describe('itemPrompt', () => {
   it('leaves out an empty link and details, and says when the work folder has no repository', () => {
     expect(itemPrompt({ key: 'a-1', title: 'T', link: '', details: '', ...where, repos: [] })).toBe(
       '## Work item\n\nId: a-1\nTitle: T\nWork folder (read only): /w/work\nPlan file: /w/work/.agenthive-worktrees/RES-1/plan.md'
+      + '\nLessons file: /w/work/.agenthive-worktrees/RES-1/lessons.md'
       + '\n\n## Repositories in the work folder\n\nNone yet.',
     );
   });

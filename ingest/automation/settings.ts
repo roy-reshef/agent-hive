@@ -19,8 +19,9 @@ import {
   type AutomationStage,
   type AutomationValue,
 } from '../../types/automation.js';
-import { STARTER_DIRECTIVES, STARTER_PROMPTS } from './starter-prompts.js';
+import { STARTER_CODE_CRITERIA, STARTER_DIRECTIVES, STARTER_PLAN_CRITERIA, STARTER_PROMPTS } from './starter-prompts.js';
 import { WORK_FOLDER } from './worktree.js';
+import { CHECK_TIMEOUT_MAX_MINUTES } from './checks.js';
 
 /** Longest prompt. */
 export const PROMPT_MAX_CHARS = 20_000;
@@ -68,14 +69,14 @@ const LOOP_ALLOWED = [
 /**
  * The tools and the turn limit of each agent of an item. No tools: every tool
  * of the loop agent.
- * WHY Bash only for the coder and the reviewer: the sanitizer and the planner
- * change no files, and Bash can.
+ * WHY Bash only for the coder and the critic: the sanitizer and the planner
+ * change no files, and Bash can. The critic runs git diff and the tests.
  */
 const AGENT_DEFAULTS: Record<AutomationStage, { tools: string[]; maxTurns: number }> = {
   sanitize: { tools: ['Read', 'Grep', 'Glob', 'WebFetch'], maxTurns: 30 },
   plan: { tools: ['Read', 'Grep', 'Glob'], maxTurns: 50 },
   code: { tools: [], maxTurns: 200 },
-  review: { tools: ['Read', 'Grep', 'Glob', 'Bash'], maxTurns: 50 },
+  critic: { tools: ['Read', 'Grep', 'Glob', 'Bash'], maxTurns: 50 },
 };
 
 /** The heading and the prompt note of each agent of an item. */
@@ -86,8 +87,37 @@ const AGENT_TEXT: Record<AutomationStage, { group: string; note: string }> = {
   },
   plan: { group: 'Planner', note: 'Writes the plan of the item. It changes no files.' },
   code: { group: 'Coder', note: "Changes the code in the item's worktree and commits." },
-  review: { group: 'Reviewer', note: 'Reviews the commits, and approves them or gives its findings.' },
+  critic: {
+    group: 'Critic',
+    note: 'Checks the plan before you see it (plan-critic), and the commits after the checks pass (code-critic). Each round starts a new critic, so it does not grade its own earlier answer.',
+  },
 };
+
+/**
+ * The Learned rules setting of an agent: the rules that you approved from
+ * the lessons of work items (see lessons.ts).
+ *
+ * @param prefix - The key prefix: a stage, or loop
+ */
+function learnedRulesSetting(prefix: AutomationStage | 'loop'): Omit<AutomationSettingDef, 'group'> {
+  return {
+    key: `${prefix}.learnedRules`, label: 'Learned rules',
+    note: 'Rules that you approved from the lessons of work items, one on each line, with the item and the day they came from. AgentHive adds them below the prompt. Change or delete a line here.',
+    kind: 'prompt', default: '',
+  };
+}
+
+/** What the critic checks in a plan and in the commits, below its prompt. */
+const CRITIC_CRITERIA: Omit<AutomationSettingDef, 'group'>[] = [
+  {
+    key: 'critic.planCriteria', label: 'Plan criteria',
+    note: 'What the plan-critic checks in a plan, added below the prompt.', kind: 'prompt', default: STARTER_PLAN_CRITERIA,
+  },
+  {
+    key: 'critic.codeCriteria', label: 'Code criteria',
+    note: 'What the code-critic checks in the commits, added below the prompt.', kind: 'prompt', default: STARTER_CODE_CRITERIA,
+  },
+];
 
 /**
  * The reason an agent's tool list is not valid, or null.
@@ -104,8 +134,8 @@ function checkToolNames(text: string): string | null {
 }
 
 /**
- * The settings of one agent of an item: model, tools, turn limit, and its
- * prompt last.
+ * The settings of one agent of an item: model, tools, turn limit, its prompt,
+ * the criteria of the critic, and its learned rules last.
  *
  * @param stage - The agent
  */
@@ -127,6 +157,8 @@ function stageSettings(stage: AutomationStage): AutomationSettingDef[] {
       kind: 'number', default: defaults.maxTurns, min: 1, max: 1000, integer: true, guard: true,
     },
     { key: `${stage}.prompt`, label: 'Prompt', note, kind: 'prompt', default: STARTER_PROMPTS[stage] },
+    ...(stage === 'critic' ? CRITIC_CRITERIA : []),
+    learnedRulesSetting(stage),
   ];
   return settings.map((setting) => ({ ...setting, group, agent: true }));
 }
@@ -167,6 +199,7 @@ const LOOP_SETTINGS: AutomationSettingDef[] = ([
     note: 'Runs the work item: it gives the work to its agents in turn, and it is the one agent that talks to you. It goes in the system prompt; the work item is the first prompt.',
     kind: 'prompt', default: STARTER_PROMPTS.loop,
   },
+  learnedRulesSetting('loop'),
 ] satisfies Omit<AutomationSettingDef, 'group'>[]).map((setting) => ({ ...setting, group: 'Loop agent', agent: true }));
 
 /**
@@ -200,7 +233,7 @@ function checkWorktreeFolder(text: string): string | null {
 /**
  * Every automation setting, in the order the settings page shows them: the
  * settings of the whole factory first, then the agents in the order they
- * run, each with its prompt last.
+ * run, each with its prompt and its learned rules last.
  */
 export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
   {
@@ -223,13 +256,33 @@ export const AUTOMATION_SETTINGS: readonly AutomationSettingDef[] = [
     kind: 'number', default: 70, min: 1, max: 100, unit: '%', integer: true, guard: true,
   },
   {
-    key: 'limits.reviewRounds', group: 'Limits', label: 'Rounds of code and review',
-    note: 'The coder runs at most this many times for one item. Then the loop agent stops and asks you.',
-    kind: 'number', default: 2, min: 1, max: 10, integer: true, guard: true,
+    key: 'limits.planCriticRounds', group: 'Limits', label: 'Plan critic rounds',
+    note: 'The plan-critic checks the plan at most this many times, before you see it. 0: no plan critic.',
+    kind: 'number', default: 2, min: 0, max: 10, integer: true, guard: true,
+  },
+  {
+    key: 'limits.checkFixTries', group: 'Limits', label: 'Check fix tries',
+    note: 'The checks of the plan may fail this many times in a row. Then the loop agent stops and asks you.',
+    kind: 'number', default: 3, min: 1, max: 10, integer: true, guard: true,
+  },
+  {
+    key: 'limits.codeCriticRounds', group: 'Limits', label: 'Code critic rounds',
+    note: 'The code-critic checks the commits at most this many times for one item. Then the loop agent stops and asks you.',
+    kind: 'number', default: 3, min: 1, max: 10, integer: true, guard: true,
+  },
+  {
+    key: 'limits.learnedRules', group: 'Limits', label: 'Learned rules of an agent',
+    note: 'You can approve a proposed rule only while its agent has fewer learned rules than this.',
+    kind: 'number', default: 20, min: 1, max: 100, integer: true, guard: true,
+  },
+  {
+    key: 'checks.timeoutMinutes', group: 'Limits', label: 'Check time limit',
+    note: `AgentHive stops a check command of a repository after this time, and counts it as failed. At most ${CHECK_TIMEOUT_MAX_MINUTES} minutes.`,
+    kind: 'number', default: 10, min: 1, max: CHECK_TIMEOUT_MAX_MINUTES, unit: 'min', integer: true,
   },
   {
     key: 'approvals.afterPlan', group: 'Approvals', label: 'Approve the plan',
-    note: 'The coder waits until you approve the plan and its repositories on the session page of the item. Off: a plan whose repositories are all in the work folder goes on at once; a clone or a new repository still waits for you.',
+    note: 'The coder waits until you approve the plan, its repositories and their checks on the session page of the item. Off: a plan with only repositories of the work folder, no checks and no open questions goes on at once; a clone, a new repository, a check command or an open question still waits for you.',
     kind: 'switch', default: true,
   },
   {

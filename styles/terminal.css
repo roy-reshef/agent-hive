@@ -198,6 +198,78 @@
   color: var(--destructive);
 }
 
+/* The rules that the lessons of an item propose: a summary button, and a panel below it.
+   WHY a panel you open: a rule is one sentence or two, too long for the header line. */
+.factory-rules {
+  position: relative;
+}
+
+.factory-rules > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.factory-rules > summary::-webkit-details-marker {
+  display: none;
+}
+
+.factory-rules-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, 80vw);
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-inner);
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--background) 60%, transparent);
+}
+
+.factory-rules-note {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.factory-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.factory-rule {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 10px;
+  background: var(--surface-soft);
+  border-radius: var(--r-inner);
+}
+
+.factory-rule-agent {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.factory-rule-text {
+  line-height: 1.45;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.factory-rule-buttons {
+  display: inline-flex;
+  gap: 6px;
+}
+
 /* Notify switch (components/terminal/notify-switch.tsx): a .btn that holds a switch track.
    WHY muted text when off: the header shows at a glance that this session sends no signals. */
 .notify-switch-icon {

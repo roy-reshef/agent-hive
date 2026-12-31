@@ -58,8 +58,11 @@ describe('ingest database schema', () => {
     expect(tableNames(db)).toEqual([
       'agent_phases',
       'automation_settings',
+      'factory_item_checks',
+      'factory_item_loops',
       'factory_item_repos',
       'factory_items',
+      'factory_rules',
       'ingest_file_cursors',
       'messages',
       'mission_pins',

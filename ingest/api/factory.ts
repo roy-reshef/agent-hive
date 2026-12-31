@@ -4,6 +4,7 @@
  *   POST /api/v1/factory/items                   start a work item (StartFactoryItemRequest); { name, id }
  *   POST /api/v1/factory/items/:id/approve-plan  approve its plan, and make its worktrees (ApprovePlanResponse)
  *   POST /api/v1/factory/items/:id/gate          the gate hook of its loop agent: hook input in, hook answer out
+ *   POST /api/v1/factory/items/:id/rules/:ruleId approve or reject a rule that its lessons propose (DecideRuleRequest)
  *
  * WHAT: a start makes the item folder in the work folder of the profile,
  * stores the item, and starts its loop agent in the agenthive tmux server, in
@@ -13,12 +14,16 @@
  * (at once, for a plan that needs no approval), AgentHive clones and fetches
  * the repositories of the plan, makes a worktree of each in the item folder,
  * copies the instruction files that git ignores, and tells the loop agent.
+ * Before the code critic, the gate runs the check command of each repository
+ * of the plan in its worktree. The rules of the lessons file wait for you; an
+ * approved rule goes into the Learned rules setting of its agent.
  * WHY one plan for many repositories: a change across repositories (an API
  * and its client, say) needs one plan, and one coder that sees all of it.
  * WHY AgentHive, not an agent, clones and makes the worktrees: it knows the
  * worktrees of each item, and a clone waits for your approval in code.
- * WHY the first two need the control token: the start runs a claude that
- * changes code, and the approval lets AgentHive clone and the coder start.
+ * WHY all but the gate need the control token: the start runs a claude that
+ * changes code, the approval lets AgentHive clone and the coder start, and an
+ * approved rule goes into the prompts of later items.
  * WHY the gate needs no token: the hook in the pane has none (the pane env is
  * clean, see terminal/shell.ts). The gate approves only a plan whose
  * repositories are all in the work folder, while "Approve the plan" is off.
@@ -36,25 +41,34 @@ import { Hono, type Context } from 'hono';
 import { getConfig } from '../config/index.js';
 import type { Profile } from '../config/tool-dirs.js';
 import { getDatabase } from '../db/index.js';
-import { readAutomationSettings } from '../db/automation-settings.js';
+import { readAutomationSettings, writeAutomationSetting } from '../db/automation-settings.js';
 import {
+  addItemRules,
   approveFactoryPlan,
   clearRepoErrors,
   countCoderRun,
+  decideItemRule,
   deleteFactoryItem,
   factoryItemsOfTmux,
   getFactoryItem,
   insertFactoryItem,
+  itemLoopsOf,
+  openItemRule,
+  planChecksOf,
   planReposOf,
   setPlanRepos,
   setRepoResult,
+  updateItemLoops,
   type FactoryItem,
   type ItemRepo,
 } from '../db/factory-items.js';
-import { gateAnswer, gateDecision, isPlanWrite, parseGateCall } from '../automation/gate.js';
+import { checksDecision, gateAnswer, gateDecision, isPlanWrite, parseGateCall, type GateDecision } from '../automation/gate.js';
+import { CHECK_TIMEOUT_MAX_MINUTES, checksReport, commandRunner, runChecks, type RunCommand } from '../automation/checks.js';
+import { LESSONS_FILE, LESSON_AGENTS, learnedRules, parseLessons, ruleLine } from '../automation/lessons.js';
 import { itemPrompt, loopAgentArgs, loopSettings, loopTmuxName, newItemId } from '../automation/loop-agent.js';
-import { PLAN_FILE, needsApproval, planRepos } from '../automation/plan-repos.js';
-import { automationValues } from '../automation/settings.js';
+import { PLAN_FILE, needsApproval, readPlan } from '../automation/plan-repos.js';
+import { automationSettingDef, automationValues, parseAutomationValue } from '../automation/settings.js';
+import type { AutomationValues } from '../automation/run-args.js';
 import {
   cloneRepo,
   copyLocalInstructions,
@@ -70,12 +84,12 @@ import {
 import { getProfilePlanUsage, type UsageWindow } from '../usage/plan-usage.js';
 import { CONTROL_TOKEN_HEADER, controlTokenFromEnv, tmuxSocketFromEnv, tokenMatches } from '../terminal/control.js';
 import { profileConfigDir, startAgentSession, type AgentTarget } from '../terminal/agent.js';
-import { isDirectory, removeFile, writeEnvFile } from '../terminal/shell.js';
+import { isDirectory, removeFile, shellEnv, writeEnvFile } from '../terminal/shell.js';
 import { listSessionPanes, tmuxEnv, type SessionPane } from '../terminal/tmux.js';
 import { sendStopRequest } from '../terminal/job-cancel.js';
 import { listProfiles } from './profiles.js';
 import { parseCells } from './terminal.js';
-import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse } from '../../types/automation.js';
+import { FACTORY_ITEM_ID_REGEX, type ApprovePlanResponse, type DecideRuleResponse } from '../../types/automation.js';
 import { AGENT_PROMPT_MAX_CHARS } from '../../types/terminal.js';
 
 const execFileAsync = promisify(execFile);
@@ -91,6 +105,9 @@ const TELL_PAUSE_MS = 5_000;
 
 /** Longest git error that the loop agent and the session page get. */
 const REASON_MAX_CHARS = 300;
+
+/** Longest output of failed checks that the loop agent gets. */
+const CHECKS_REPORT_MAX_CHARS = 12_000;
 
 /** What the routes need. Tests pass fakes. */
 export interface FactoryDeps {
@@ -116,6 +133,8 @@ export interface FactoryDeps {
   ensureWorktree: (repo: string, folder: string, branch: string) => Promise<unknown>;
   /** Copy the instruction files that git ignores into the worktree */
   copyInstructions: (repo: string, worktree: string) => Promise<unknown>;
+  /** Run a check command in a worktree; never rejects */
+  runCommand: RunCommand;
   /** Start a claude in tmux; rejects when tmux fails */
   startAgent: (target: AgentTarget, size: { cols: number; rows: number }) => Promise<void>;
   /** Session id -> pane of the tagged panes */
@@ -170,6 +189,8 @@ export function defaultFactoryDeps(env: NodeJS.ProcessEnv = process.env): Factor
     fetchOrigin,
     ensureWorktree,
     copyInstructions: copyLocalInstructions,
+    // WHY the env of a session shell: the commands come from the repositories, and must not get the control token.
+    runCommand: commandRunner(shellEnv(env, null)),
     startAgent: (target, size) => startAgentSession(target, size, { socket, repoRoot, env, run, writeEnvFile, removeFile }),
     listPanes: () => listSessionPanes(socket),
     sendPrompt: (paneId, text) => sendStopRequest(paneId, text, {
@@ -396,7 +417,7 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
         configDir: config.configDir,
         prompt: itemPrompt({
           key: fields.key || id, title: fields.title, link: fields.link, details: fields.details,
-          workFolder: work.dir, planFile: path.join(folder, PLAN_FILE), repos,
+          workFolder: work.dir, planFile: path.join(folder, PLAN_FILE), lessonsFile: path.join(folder, LESSONS_FILE), repos,
         }),
         settings: loopSettings(deps.repoRoot, deps.gateUrl(id), values['loop.writeOnlyWorktree'] === true),
         args,
@@ -422,9 +443,41 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     return c.json({ started: true } satisfies ApprovePlanResponse);
   });
 
+  /**
+   * Run the checks of an item before its code critic, and decide on the call.
+   *
+   * WHAT: the check command of each repository runs in its worktree. When all
+   * pass (or the plan has none), the failures in a row go back to 0 and the
+   * code critic round is counted. When one fails, the call is refused with the
+   * output, and the failures in a row go up by one.
+   *
+   * @param item   - The item
+   * @param values - The current settings of its profile
+   */
+  const checkedCodeCritic = async (item: FactoryItem, values: AutomationValues): Promise<GateDecision> => {
+    const worktrees = new Map(planReposOf(getDatabase(), item.id).map((repo) => [repo.path, repo.worktree]));
+    const runs = planChecksOf(getDatabase(), item.id).flatMap((check) => {
+      const worktree = worktrees.get(check.path);
+      return worktree ? [{ ...check, worktree }] : [];
+    });
+    const minutes = Math.min(Number(values['checks.timeoutMinutes']) || 1, CHECK_TIMEOUT_MAX_MINUTES);
+    const results = await runChecks(runs, deps.runCommand, minutes * 60_000);
+    const ok = results.every((result) => result.ok);
+    const report = checksReport(results, minutes * 60_000);
+    const db = getDatabase();
+    updateItemLoops(db, item.id, (loops) => ({ ...loops, coderUnchecked: false, checkFails: ok ? 0 : loops.checkFails + 1 }));
+    const decision = checksDecision({ ok, report: report.slice(0, CHECKS_REPORT_MAX_CHARS) }, itemLoopsOf(db, item.id).checkFails, values);
+    if ('pass' in decision) updateItemLoops(db, item.id, (loops) => ({ ...loops, codeCriticRuns: loops.codeCriticRuns + 1 }));
+    return decision;
+  };
+
+  /** The items whose checks run now. WHY: two code critic calls at once must not both run them. */
+  const checking = new Set<string>();
+
   // WHY the body and the repositories of the work folder first: after them,
   // the read, the decision and the count run with no await between them, so
-  // two calls cannot both take the last round.
+  // two calls cannot both take the last round. The checks of the code critic
+  // run after the decision; `checking` keeps a second call out meanwhile.
   routes.post('/api/v1/factory/items/:id/gate', async (c) => {
     const call = parseGateCall(await c.req.json().catch(() => null));
     const id = c.req.param('id');
@@ -440,20 +493,69 @@ export function createFactoryRoutes(deps: FactoryDeps): Hono {
     const values = automationValues(readAutomationSettings(db, item.profile));
     const decision = gateDecision(call, {
       planFile,
+      lessonsFile: path.join(found.folder, LESSONS_FILE),
       planWritten: repos.length > 0,
       planApproved: item.planApprovedAt !== null,
       reposReady: repos.length > 0 && repos.every((repo) => repo.worktree !== null),
       coderRuns: item.coderRuns,
-    }, values, (text) => planRepos(text, known));
-    if ('pass' in decision && decision.coderRun) countCoderRun(db, id);
-    if ('pass' in decision && decision.repos) {
-      setPlanRepos(db, id, decision.repos);
-      if (!needsApproval(values['approvals.afterPlan'] === true, decision.repos)) {
+      ...itemLoopsOf(db, id),
+    }, values, { plan: (text) => readPlan(text, known), lessons: parseLessons });
+    if (!('pass' in decision)) return c.json(gateAnswer(decision));
+    if (decision.counts === 'coder') {
+      countCoderRun(db, id);
+      updateItemLoops(db, id, (loops) => ({ ...loops, coderUnchecked: true }));
+    }
+    if (decision.counts === 'planCritic') updateItemLoops(db, id, (loops) => ({ ...loops, planCriticRuns: loops.planCriticRuns + 1 }));
+    if (decision.lessons) addItemRules(db, id, decision.lessons, deps.now());
+    if (decision.plan) {
+      setPlanRepos(db, id, decision.plan.repos, decision.plan.checks);
+      if (!needsApproval(values['approvals.afterPlan'] === true, decision.plan)) {
         approveFactoryPlan(db, id, deps.now());
         prepare(id);
       }
     }
-    return c.json(gateAnswer(decision));
+    if (!decision.runChecks) return c.json(gateAnswer(decision));
+    if (checking.has(id)) return c.json(gateAnswer({ deny: 'AgentHive runs the checks of this item for another call. Wait for it.' }));
+    checking.add(id);
+    try {
+      return c.json(gateAnswer(await checkedCodeCritic(item, values)));
+    } finally {
+      checking.delete(id);
+    }
+  });
+
+  routes.post('/api/v1/factory/items/:id/rules/:ruleId', async (c) => {
+    const denied = deny(c);
+    if (denied) return denied;
+    const id = c.req.param('id');
+    const ruleId = Number(c.req.param('ruleId'));
+    if (!FACTORY_ITEM_ID_REGEX.test(id) || !Number.isInteger(ruleId)) return c.json({ error: 'Invalid rule' }, 400);
+    const body = await c.req.json().catch(() => null) as { decision?: unknown } | null;
+    if (body?.decision !== 'approve' && body?.decision !== 'reject') return c.json({ error: 'Send approve or reject' }, 400);
+    const db = getDatabase();
+    const item = getFactoryItem(db, id);
+    const rule = item ? openItemRule(db, id, ruleId) : undefined;
+    if (!item || !rule) return c.json({ error: 'This rule does not wait for a decision' }, 404);
+    if (body.decision === 'reject') {
+      decideItemRule(db, ruleId, 'rejected', deps.now());
+      return c.json({ decided: 'rejected' } satisfies DecideRuleResponse);
+    }
+    const key = `${LESSON_AGENTS[rule.agent]}.learnedRules`;
+    const def = automationSettingDef(key);
+    const values = automationValues(readAutomationSettings(db, item.profile));
+    const rules = learnedRules(String(values[key] ?? ''));
+    const limit = Number(values['limits.learnedRules']);
+    if (!def) return c.json({ error: 'This rule does not wait for a decision' }, 404);
+    if (rules.length >= limit) {
+      return c.json({ error: `The ${rule.agent} has ${rules.length} learned rules, the limit in Settings > Automation > Limits. Delete one in Settings > Automation > Agents first.` }, 409);
+    }
+    const next = parseAutomationValue(def, [...rules, ruleLine(rule.rule, item.key, deps.now())].join('\n'));
+    if ('error' in next) return c.json({ error: `The learned rules of the ${rule.agent} are too long. Delete some in Settings > Automation > Agents first.` }, 409);
+    db.transaction(() => {
+      writeAutomationSetting(db, item.profile, key, next.value, deps.now());
+      decideItemRule(db, ruleId, 'approved', deps.now());
+    })();
+    return c.json({ decided: 'approved' } satisfies DecideRuleResponse);
   });
 
   return routes;

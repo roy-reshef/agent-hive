@@ -114,7 +114,9 @@ describe('listLiveAgents', () => {
     insertFactoryItem(db, item);
     try {
       const agents = () => (listLiveAgents(db, NOW, undefined, paneMap(['busy', 'org-1'])) as { agents: Array<{ sessionId: string; factory?: unknown }> }).agents;
-      expect(agents().find((agent) => agent.sessionId === 'busy')?.factory).toEqual({ id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'none', repos: [] });
+      expect(agents().find((agent) => agent.sessionId === 'busy')?.factory).toEqual({
+        id: 'RES-1-ab12', key: 'RES-1', title: 'Add a button', plan: 'none', repos: [], rules: [], loops: { planCritic: 0, codeCritic: 0, checkFails: 0 },
+      });
       expect(agents().find((agent) => agent.sessionId === 'org-1')).not.toHaveProperty('factory');
       setPlanRepos(db, 'RES-1-ab12', [{ path: 'app', kind: 'existing', url: '' }]);
       expect(agents().find((agent) => agent.sessionId === 'busy')?.factory)

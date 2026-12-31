@@ -119,11 +119,14 @@ check "pane: the extra arguments come before the prompt, each as one argument" '
 # --- agenthive-gate.sh ---
 # A fake curl: GATE_CURL_OUT is its answer, GATE_CURL_EXIT its exit code; it keeps its stdin.
 mkdir -p "$TMP/gatebin"
-printf '#!/usr/bin/env bash\ncat >"%s/curl.stdin"\nprintf "%%s" "${GATE_CURL_OUT:-}"\nexit "${GATE_CURL_EXIT:-0}"\n' "$TMP" >"$TMP/gatebin/curl"
+printf '#!/usr/bin/env bash\necho "$*" >"%s/curl.args"\ncat >"%s/curl.stdin"\nprintf "%%s" "${GATE_CURL_OUT:-}"\nexit "${GATE_CURL_EXIT:-0}"\n' "$TMP" "$TMP" >"$TMP/gatebin/curl"
 chmod +x "$TMP/gatebin/curl"
 out="$(echo '{"tool_name":"Agent"}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_OUT='{}' bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate)"
 check "gate: prints the answer of AgentHive" '{}' "$out"
 check "gate: sends the hook input" '{"tool_name":"Agent"}' "$(cat "$TMP/curl.stdin")"
+check "gate: waits 10 seconds by default" yes "$(yes_if matches '--max-time 10 ' "$(cat "$TMP/curl.args")")"
+echo '{}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_OUT='{}' bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate 1860 >/dev/null
+check "gate: waits the given seconds, for the checks" yes "$(yes_if matches '--max-time 1860 ' "$(cat "$TMP/curl.args")")"
 err="$(echo '{}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_EXIT=7 bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate 2>&1 >/dev/null)"
 check "gate: no answer blocks the call (exit 2)" 2 "$(echo '{}' | PATH="$TMP/gatebin:$PATH" GATE_CURL_EXIT=7 bash "$SCRIPTS/agenthive-gate.sh" http://127.0.0.1:1/gate >/dev/null 2>&1; echo $?)"
 check "gate: no answer tells claude why" yes "$(yes_if matches 'gate of this work item is closed' "$err")"

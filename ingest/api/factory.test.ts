@@ -7,8 +7,11 @@
  * does not fit the work folder, and stop the coder until the plan is approved
  * and every worktree is made. A clone or a new repository must wait for your
  * approval. AgentHive must make one worktree for each repository, say why one
- * failed, and tell the loop agent. A rebuild of the index must keep the items
- * and their repositories.
+ * failed, and tell the loop agent. Before the code critic, AgentHive must run
+ * the checks of the plan and send a failure back. The rules of the lessons
+ * file must wait for you, and an approved rule must go into the learned rules
+ * of its agent. A rebuild of the index must keep the items, their
+ * repositories, checks, loops and rules.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,8 +22,10 @@ import { join } from 'path';
 import { closeDatabase, getDatabase, initSchema, openDatabase } from '../db/index.js';
 import { writeAutomationSetting } from '../db/automation-settings.js';
 import {
-  factoryItemView, getFactoryItem, insertFactoryItem, planReposOf, planState, setPlanRepos, type FactoryItem, type ItemRepo,
+  addItemRules, factoryItemView, getFactoryItem, insertFactoryItem, itemLoopsOf, openItemRules, planChecksOf, planReposOf, planState, setPlanRepos,
+  updateItemLoops, type FactoryItem, type ItemRepo,
 } from '../db/factory-items.js';
+import { readAutomationSettings } from '../db/automation-settings.js';
 import { CONTROL_TOKEN_HEADER } from '../terminal/control.js';
 import type { AgentTarget } from '../terminal/agent.js';
 import type { SessionPane } from '../terminal/tmux.js';
@@ -37,6 +42,8 @@ beforeEach(() => {
   openDatabase({ path: dbPath });
   initSchema();
   writeAutomationSetting(getDatabase(), 'personal', 'git.workFolder', '/w');
+  // WHY off: most tests here are about the plan file; one test turns the plan critic on.
+  writeAutomationSetting(getDatabase(), 'personal', 'limits.planCriticRounds', 0);
 });
 
 afterEach(() => {
@@ -61,6 +68,7 @@ function fakeDeps(overrides: Partial<FactoryDeps> = {}) {
     fetchOrigin: vi.fn(async () => true),
     ensureWorktree: vi.fn(async () => ({ created: true })),
     copyInstructions: vi.fn(async () => []),
+    runCommand: vi.fn(async () => ({ exitCode: 0, output: 'all good', timedOut: false })),
     startAgent: async (target, size) => {
       started.push({ target, size });
       panes.set(`s-${panes.size}`, { paneId: '%7', tmuxSession: target.name, createdAtMs: 0, previousSessionIds: [] });
@@ -92,7 +100,10 @@ function post(path: string, body: unknown, token: string | null = TOKEN): Reques
 
 const START = { profile: 'personal', title: 'Add a button', key: 'RES-1', details: 'On the home page.' };
 const plan = (list: string) => ({ tool_name: 'Write', tool_input: { file_path: PLAN_FILE, content: `# Plan\n\n## Repositories\n${list}\n` } });
-const coder = { tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'code it' } };
+const call = (name: string) => ({ tool_name: 'Agent', tool_input: { subagent_type: name, prompt: 'do it' } });
+const coder = call('coder');
+const codeCritic = call('code-critic');
+const lessons = (text: string) => ({ tool_name: 'Write', tool_input: { file_path: `${ITEM}/lessons.md`, content: `## Lessons\n${text}\n` } });
 const denied = (answer: { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }) =>
   answer.hookSpecificOutput?.permissionDecision === 'deny' ? answer.hookSpecificOutput.permissionDecisionReason : null;
 
@@ -103,8 +114,10 @@ async function startedItem(overrides: Partial<FactoryDeps> = {}) {
   expect((await routes.fetch(post('/api/v1/factory/items', START))).status).toBe(201);
   const gate = async (body: unknown) => (await routes.fetch(post('/api/v1/factory/items/RES-1-ab12/gate', body, null))).json();
   const approve = () => routes.fetch(post('/api/v1/factory/items/RES-1-ab12/approve-plan', {}));
+  const decide = (ruleId: number, decision: string, token: string | null = TOKEN) =>
+    routes.fetch(post(`/api/v1/factory/items/RES-1-ab12/rules/${ruleId}`, { decision }, token));
   const state = () => planState(getFactoryItem(getDatabase(), 'RES-1-ab12')!, planReposOf(getDatabase(), 'RES-1-ab12'));
-  return { ...fake, routes, gate, approve, state };
+  return { ...fake, routes, gate, approve, decide, state };
 }
 
 describe('parseItemFields', () => {
@@ -156,7 +169,7 @@ describe('POST /api/v1/factory/items', () => {
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     const { target } = started[0];
     expect(target).toMatchObject({ name: 'claude-factory-RES-1-ab12', cwd: ITEM, configDir: '/h/.claude-personal' });
-    expect(target.prompt).toContain('Id: RES-1\nTitle: Add a button\nWork folder (read only): /w\nPlan file: /w/.agenthive-worktrees/RES-1-ab12/plan.md');
+    expect(target.prompt).toContain(`Id: RES-1\nTitle: Add a button\nWork folder (read only): /w\nPlan file: ${ITEM}/plan.md\nLessons file: ${ITEM}/lessons.md`);
     expect(target.prompt).toContain('- app (git@x:org/app.git)\n- api');
     expect(target.args).toContain('--agents');
     expect(target.args).toContain('Read(//w/**)');
@@ -264,16 +277,59 @@ describe('POST /api/v1/factory/items/:id/gate', () => {
     expect(state()).toBe('open');
   });
 
-  it('counts the starts of the coder up to the rounds of code and review, and refuses a new plan after the approval', async () => {
-    const { gate, approve, state } = await startedItem();
-    await gate(plan('- app'));
+  it('needs the plan critic before the plan file, and counts its rounds', async () => {
+    writeAutomationSetting(getDatabase(), 'personal', 'limits.planCriticRounds', 1);
+    const { gate } = await startedItem();
+    expect(denied(await gate(plan('- app')))).toContain('plan-critic first');
+    expect(await gate(call('plan-critic'))).toEqual({});
+    expect(denied(await gate(call('plan-critic')))).toContain('ran 1 times');
+    expect(await gate(plan('- app'))).toEqual({});
+  });
+
+  it('runs the coder again only after the checks, counts the code critic rounds, and refuses a new plan after the approval', async () => {
+    const { gate, approve, state, deps } = await startedItem();
+    await gate({ ...plan('- app'), tool_input: { file_path: PLAN_FILE, content: '## Repositories\n- app\n## Checks\n- app: make check\n' } });
+    expect(planChecksOf(getDatabase(), 'RES-1-ab12')).toEqual([{ path: 'app', command: 'make check' }]);
+    expect(denied(await gate(codeCritic))).toContain('coder first');
     await approve();
     await vi.waitFor(() => expect(state()).toBe('ready'));
     expect(await gate(coder)).toEqual({});
-    expect(await gate(coder)).toEqual({});
-    expect(denied(await gate(coder))).toContain('ran 2 times');
-    expect(getFactoryItem(getDatabase(), 'RES-1-ab12')?.coderRuns).toBe(2);
+    expect(denied(await gate(coder))).toContain('did not check its work yet');
+    for (let round = 0; round < 3; round++) {
+      expect(await gate(codeCritic)).toEqual({});
+      expect(await gate(coder)).toEqual({});
+    }
+    expect(deps.runCommand).toHaveBeenCalledWith('make check', `${ITEM}/app`, 10 * 60_000);
+    expect(denied(await gate(codeCritic))).toContain('ran 3 times');
+    expect(itemLoopsOf(getDatabase(), 'RES-1-ab12')).toEqual({ planCriticRuns: 0, codeCriticRuns: 3, checkFails: 0, coderUnchecked: true });
+    expect(getFactoryItem(getDatabase(), 'RES-1-ab12')?.coderRuns).toBe(4);
     expect(denied(await gate(plan('- api')))).toContain('The plan is approved');
+  });
+
+  it('sends failed checks back for the coder, and stops the coder at the limit of tries', async () => {
+    const runCommand = vi.fn(async () => ({ exitCode: 2, output: 'FAIL src/a.test.ts', timedOut: false }));
+    const { gate, approve, state } = await startedItem({ runCommand });
+    await gate({ ...plan('- app'), tool_input: { file_path: PLAN_FILE, content: '## Repositories\n- app\n## Checks\n- app: make check\n' } });
+    await approve();
+    await vi.waitFor(() => expect(state()).toBe('ready'));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(await gate(coder)).toEqual({});
+      const reason = denied(await gate(codeCritic));
+      expect(reason).toContain('FAIL src/a.test.ts');
+      expect(reason).toContain(attempt < 3 ? `Try ${attempt} of 3` : 'Tell the user what still fails');
+    }
+    expect(denied(await gate(coder))).toContain('failed 3 times in a row');
+    runCommand.mockResolvedValue({ exitCode: 0, output: '', timedOut: false });
+    expect(await gate(codeCritic)).toEqual({});
+    expect(itemLoopsOf(getDatabase(), 'RES-1-ab12')).toMatchObject({ checkFails: 0, codeCriticRuns: 1 });
+  });
+
+  it('stores the rules of the lessons file once, and refuses a file it cannot read', async () => {
+    const { gate } = await startedItem();
+    expect(await gate(lessons('- coder: Run the tests before you commit.\n- planner: Name the proof test.'))).toEqual({});
+    expect(await gate(lessons('- coder: Run the tests before you commit.'))).toEqual({});
+    expect(openItemRules(getDatabase(), 'RES-1-ab12').map((rule) => rule.agent)).toEqual(['coder', 'planner']);
+    expect(denied(await gate(lessons('- tester: x')))).toContain('cannot read');
   });
 
   it('stops every call of an unknown item, and a call it cannot read', async () => {
@@ -344,19 +400,54 @@ describe('POST /api/v1/factory/items/:id/approve-plan', () => {
   });
 });
 
+describe('POST /api/v1/factory/items/:id/rules/:ruleId', () => {
+  const learned = (key: string) => String(readAutomationSettings(getDatabase(), 'personal').get(key) ?? '');
+
+  it('adds an approved rule to the learned rules of its agent, with the item and the day', async () => {
+    const { gate, decide } = await startedItem();
+    await gate(lessons('- coder: Run the tests before you commit.\n- loop: Ask before a clone.'));
+    const [first, second] = openItemRules(getDatabase(), 'RES-1-ab12');
+    expect(await (await decide(first.id, 'approve')).json()).toEqual({ decided: 'approved' });
+    expect(await (await decide(second.id, 'reject')).json()).toEqual({ decided: 'rejected' });
+    expect(learned('code.learnedRules')).toBe('Run the tests before you commit. (from RES-1, 2026-12-30)');
+    expect(learned('loop.learnedRules')).toBe('');
+    expect(openItemRules(getDatabase(), 'RES-1-ab12')).toEqual([]);
+    expect((await decide(first.id, 'approve')).status).toBe(404);
+  });
+
+  it('refuses a rule at the limit of learned rules, and a request with no token or no decision', async () => {
+    writeAutomationSetting(getDatabase(), 'personal', 'limits.learnedRules', 1);
+    writeAutomationSetting(getDatabase(), 'personal', 'code.learnedRules', 'Old rule.');
+    const { gate, decide } = await startedItem();
+    await gate(lessons('- coder: New rule.'));
+    const [rule] = openItemRules(getDatabase(), 'RES-1-ab12');
+    expect((await decide(rule.id, 'approve', null)).status).toBe(401);
+    expect((await decide(rule.id, 'maybe')).status).toBe(400);
+    const full = await decide(rule.id, 'approve');
+    expect(full.status).toBe(409);
+    expect((await full.json()).error).toContain('1 learned rules');
+    expect(learned('code.learnedRules')).toBe('Old rule.');
+  });
+});
+
 describe('factory items storage', () => {
   const item: FactoryItem = {
     id: 'a-1', profile: 'personal', key: 'A', title: 'T', link: '', workFolder: '/w', folder: '/f', branch: 'b', tmuxSession: 'claude-factory-a-1',
     createdAt: '2026-12-30T10:00:00.000Z', planApprovedAt: '2026-12-30T11:00:00.000Z', coderRuns: 1,
   };
 
-  it('keeps the items and their repositories when a new schema version rebuilds the index', () => {
+  it('keeps the items, their repositories, checks, loops and rules when a new schema version rebuilds the index', () => {
     insertFactoryItem(getDatabase(), item);
-    setPlanRepos(getDatabase(), 'a-1', [{ path: 'app', kind: 'existing', url: '' }]);
+    setPlanRepos(getDatabase(), 'a-1', [{ path: 'app', kind: 'existing', url: '' }], [{ path: 'app', command: 'make check' }]);
+    updateItemLoops(getDatabase(), 'a-1', (loops) => ({ ...loops, codeCriticRuns: 2 }));
+    addItemRules(getDatabase(), 'a-1', [{ agent: 'coder', rule: 'R.' }]);
     getDatabase().pragma('user_version = 1');
     initSchema();
     expect(getFactoryItem(getDatabase(), 'a-1')).toMatchObject({ workFolder: '/w', planApprovedAt: '2026-12-30T11:00:00.000Z', coderRuns: 1 });
     expect(planReposOf(getDatabase(), 'a-1')).toEqual([{ path: 'app', kind: 'existing', url: '', worktree: null, error: null }]);
+    expect(planChecksOf(getDatabase(), 'a-1')).toEqual([{ path: 'app', command: 'make check' }]);
+    expect(itemLoopsOf(getDatabase(), 'a-1').codeCriticRuns).toBe(2);
+    expect(openItemRules(getDatabase(), 'a-1')).toMatchObject([{ agent: 'coder', rule: 'R.' }]);
   });
 
   it('shows where the plan is: none, open, preparing, ready or error', () => {
@@ -369,6 +460,11 @@ describe('factory items storage', () => {
     expect(planState(item, [repo({ worktree: '/f/app' }), repo({ path: 'api', error: 'no access' })])).toBe('error');
     expect(factoryItemView(item, [repo({ kind: 'clone', url: 'https://x', error: 'no access' })])).toEqual({
       id: 'a-1', key: 'A', title: 'T', plan: 'error', repos: [{ path: 'app', kind: 'clone', ready: false, error: 'no access' }],
+      rules: [], loops: { planCritic: 0, codeCritic: 0, checkFails: 0 },
     });
+    const rules = [{ id: 1, agent: 'coder', rule: 'R.' }];
+    expect(factoryItemView(item, [repo({ worktree: '/f/app' })], [{ path: 'app', command: 'make check' }], rules, {
+      planCriticRuns: 1, codeCriticRuns: 2, checkFails: 1, coderUnchecked: false,
+    })).toMatchObject({ repos: [{ path: 'app', check: 'make check' }], rules, loops: { planCritic: 1, codeCritic: 2, checkFails: 1 } });
   });
 });

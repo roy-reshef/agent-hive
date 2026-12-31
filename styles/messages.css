@@ -160,6 +160,13 @@
   color: var(--foreground);
 }
 
+/* The rules that the lessons of a work item propose: they wait on its session page. */
+.message-card-rules {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent);
+}
+
 .message-center-lines {
   margin: 0;
   padding: 0;

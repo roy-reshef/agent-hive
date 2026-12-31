@@ -220,7 +220,8 @@ export function AutomationSettings() {
       <h2 className="settings-panel-title">Automation</h2>
       <p className="settings-intro">
         The software factory of a profile. A work agent looks for work on its interval. Each new work item then goes
-        through the sanitizer, plan, code and review stages, in its own git worktree. Off by default.
+        through the sanitizer, the planner and the plan critic, your approval, and the coder and the code critic, with
+        the checks of the plan run by AgentHive between them, in its own git worktrees. Off by default.
       </p>
       {!controlOn && (
         <p className="settings-warning" role="status">

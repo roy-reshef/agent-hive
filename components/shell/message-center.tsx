@@ -7,7 +7,8 @@
  * permission prompt, or a finished turn you did not see), the longest wait
  * first. A card shows the agent, why it needs you, how long it waits, the
  * last sentences of its reply, and the dialog to answer when its pane shows
- * one. Under the cards are the earlier "needs you" lines of the hive log,
+ * one. The card of the loop agent of a work item says when the lessons of the
+ * item propose rules, which you approve on its session page. Under the cards are the earlier "needs you" lines of the hive log,
  * newest first: amber while their agent still needs you, gray after. Drag the left edge to change the width; a left nav button
  * opens and closes the panel. The width and the open state are remembered in
  * this browser.
@@ -92,6 +93,18 @@ export function agentMessages(agents: readonly LiveAgent[], seen: SeenSessions, 
 }
 
 /**
+ * The line of a card about the rules that the lessons of a work item
+ * propose, or null when none waits.
+ *
+ * @param agent - The agent: the loop agent of a work item has its item
+ */
+export function rulesText(agent: Pick<LiveAgent, 'factory'>): string | null {
+  const count = agent.factory?.rules.length ?? 0
+  if (count === 0) return null
+  return `${count === 1 ? '1 proposed rule waits' : `${count} proposed rules wait`} for you on the session page.`
+}
+
+/**
  * Why an agent needs you, in a few words.
  *
  * @param agent  - The agent: its current tool names the tool to approve
@@ -171,6 +184,7 @@ function MessageCard({ message, toolId, sessionHref }: { message: AgentMessage; 
         {agent.stateSince && <span className="message-card-wait">waits {sinceText(agent.stateSince, now)}</span>}
       </div>
       {agent.lastReply && <p className="message-card-reply">{agent.lastReply}</p>}
+      {rulesText(agent) && <p className="message-card-rules">{rulesText(agent)}</p>}
       {agent.dialog ? (
         <DialogAnswer key={agent.dialog.signature} toolId={toolId} sessionId={agent.sessionId} dialog={agent.dialog} link={link} />
       ) : (

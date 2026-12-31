@@ -45,7 +45,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 | `ingest/providers/` | One module per provider (dirs, discovery, project names, parsers, live signals). Sync, the watcher and the API reach a provider only through `PROVIDERS`. |
 | `ingest/api/live-agents.ts` | The live agents: state from the transcript, and permission and question dialogs from the tmux pane screen. |
 | `ingest/api/terminal.ts`, `ingest/terminal/` | Live terminal: tmux lookup and node-pty. BFF: `lib/agent-tools/terminal-server.ts`. UI: `components/terminal/`. |
-| `ingest/automation/`, `ingest/api/factory.ts`, `components/factory/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, the starter prompts, the loop agent of a work item with its subagents, the gate that its PreToolUse hook (`scripts/agenthive-gate.sh`) calls, the repository list of a plan, the work folder with the clones and worktrees of each item, and the headless runner and answer schema of the work agent. |
+| `ingest/automation/`, `ingest/api/factory.ts`, `components/factory/`, `components/settings/automation-settings.tsx` | The software factory: the one list of its settings with their first defaults, the starter prompts, the loop agent of a work item with its subagents, the gate that its PreToolUse hook (`scripts/agenthive-gate.sh`) calls and the loops it counts, the repository, check and question lists of a plan, the checks that AgentHive runs before the code critic, the lessons and their learned rules, the work folder with the clones and worktrees of each item, and the headless runner and answer schema of the work agent. |
 | `ingest/reminders/`, `lib/reminders/`, `components/reminders/` | Reminders: the scheduler that fires them and `notify-send` in ingest; the store, the Reminders tab and the alert in the browser. |
 | `types/trace.ts` | `TRACE_SOURCES`, the one list of provider ids. |
 | `scripts/` | The `agenthive` command, its tmux hook, pane and gate scripts, the installer, and their bash tests. The Makefile only calls them. |
@@ -73,8 +73,8 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 
 ### Database
 
-- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`), reminders (`reminders`), automation settings (`automation_settings`), work items with the repositories of their plans (`factory_items`, `factory_item_repos`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
-- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, the reminders, the automation settings and the work items with their repositories, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
+- The DB is an index of the session files, plus the user's own data: notes (`session_notes`), pins (`mission_pins`), reminders (`reminders`), automation settings (`automation_settings`), work items with the repositories and checks of their plans, their loop rounds and their proposed rules (`factory_items`, `factory_item_repos`, `factory_item_checks`, `factory_item_loops`, `factory_rules`) and the metrics log (`agent_phases`, `session_seen`). `ingest/db/schema.sql` is the complete schema; there are no migration steps.
+- To change the schema, edit `schema.sql` and raise `SCHEMA_VERSION` in `ingest/db/index.ts`. At the next start, ingest drops the old tables except the metrics log, the reminders, the automation settings and the work items with their repositories, checks, loops and rules, runs `schema.sql`, puts the notes and pins back and indexes the session files again.
 - Every statement in `schema.sql` is `IF NOT EXISTS`: ingest runs the file at each start.
 
 ### Documentation
@@ -83,6 +83,7 @@ browser -> Next.js (app/) -> BFF routes (app/api/agent-tools/[tool]/...) -> inge
 - Describe what the user gets, not the code.
 - Before you say a task is done, check README.md against the diff. `tests/unit/readme.test.ts` checks the names, not the text.
 - The pictures in `docs/images/` show made-up sessions. Never replace one with a picture of real sessions.
+- `docs/software-factory-flow.html` is the flow diagram of the software factory, linked from README.md. A change to the factory flow (a step, an agent, a loop, a gate rule or a limit) updates the diagram and the Software factory section of README.md in the same commit.
 
 ### Language
 
